@@ -1,4 +1,4 @@
-# Keiko Linux Lab — Quick Start 1.0
+# Keiko Linux Lab — Quick Start 1.0.1
 
 A magyar nyelvű, interaktív **telepítés utáni varázsló** a Keiko Linux Lab
 gyűjteményhez. Friss Arch Linuxot vagy EndeavourOS-t készít elő egy
@@ -35,6 +35,7 @@ majd jóváhagyást kér. A csomagkezelő normál kérdéseit nem kapcsolja ki.
 | nincs | Új interaktív terv vagy az utolsó megszakított terv folytatása |
 | `--dry-run` | Írásmentes, interaktív terv. Nem telepít Pythont sem, ezért a tervhez már kell Python 3.10+ |
 | `--resume` | Az utolsó félbemaradt terv folytatása |
+| `--retry-skipped` | Kizárólag a kihagyott, blokkolt és későbbre halasztott lépések újrapróbálása a legutóbbi tervben |
 | `--new` | Új terv a korábbi állapot és naplók megtartásával |
 | `--help` | Rövid terminálos súgó |
 
@@ -57,45 +58,68 @@ majd jóváhagyást kér. A csomagkezelő normál kérdéseit nem kapcsolja ki.
 4. Kiválaszthatod a CPU mikroprogramot, a GPU támogatást, a hangrendszert,
    a grafikus belépést (LightDM vagy SDDM), a mindennapi programokat és
    az opcionális alkalmazásokat.
-5. A meglévő [telepítési csomaglisták](../scripts/installation/packages/)
-   és az asztali profilok listái alapján összeállít egy közös natív
-   csomagtranzakciót. Ez teljes rendszerfrissítést is jelent
-   (`pacman -Syu --needed`). Nem futtat részleges csomagfrissítést.
-6. Az AMD és NVIDIA driverhez a repó megfelelő meglévő
-   segédszkriptjét használja, külön előnézettel és kompatibilitási
-   jóváhagyással. Intelhez a kiválasztott Mesa/Vulkan csomagokat adja hozzá.
-   A firmware és driver kiválasztása nem helyettesíti a tényleges
-   típus/generáció és kernel kompatibilitás vizsgálatát. Hibrid rendszer,
-   régi NVIDIA, egyedi kernel, Secure Boot és multilib beállítása kézi feladat.
-7. Ha kiválasztottad, a repó AUR segédjével egyenként felajánlja a
-   yay, Cisco Secure Client, VMware Horizon Client és madbfs-bin
-   forrásának letöltését. AUR csomag csak akkor készülhet el és
-   települhet, ha a teljes checkoutot külön ellenőrizted és beírtad
-   az **ELLENORIZTEM** szót. Csak normál felhasználóként fut a build;
-   a csomagkezelő továbbra is kérhet sudo-jelszót.
-8. Mentéssel védve telepíti a kiválasztott desktop konfigurációt.
-   A végrehajtás előtt megmutatja a változásokat, az eltérő fájlokat
-   megtarthatod, vagy mentés után lecserélheted.
-9. Engedélyezi a kiválasztott bejelentkezés-kezelőt és opcionális
-   fstrim időzítőt. Nem használ erőltetett display-manager cserét.
-   Nem indítja el automatikusan az új grafikus környezetet.
-10. Opcionálisan telepíti és ellenőrzi a
-    [Python Essentials](../Python%20Essentials/),
-    [Echo VLC](../apps/echo-vlc/) és [Endeavour Care](../apps/endeavour-care/)
-    függőségeit, a saját telepítőikkel. Az Echo VLC saját felhasználói
-    menüindítója is elkészül. A Python Essentials izolált környezetben
-    dolgozik; a Playwright Chromium külön választható.
-11. Opcionálisan létrehozza és ütemezi a privát rendszerleltárt
-    a Keiko Installer meglévő `backup.sh` szkriptjével. A repót tartsd
-    stabil útvonalon, amíg az időzítő fut.
-12. Ellenőrzi a sikertelen systemd egységeket és a Git állapotot;
-    a varázsló megadja a lehetséges grafikus indítási módot.
+5. Először teljes rendszerfrissítést és alapcsomag-telepítést végez
+   (Python, Git, base-devel, pciutils). Ez a biztonságos továbblépés
+   feltétele, ezért hiba esetén nem hagyható ki.
+6. A [kanonikus csomaglisták](../scripts/installation/packages/) és a
+   választott asztali profil alapján **elsőként a vizuális és munkamenethez
+   szükséges csomagokat** telepíti: ablakkezelő, panel, ikonok, betűk,
+   terminál, fájlkezelő, szükség szerint grafikus belépés, hang, firmware.
+   A Font Awesome OTF változatot használja, nem a webes WOFF2 csomagot.
+   Minden natív tranzakció teljes rendszerfrissítés (`pacman -Syu --needed`),
+   utólagos függőségellenőrzéssel (`pacman -T`, amely ismeri a
+   helyettesítő csomagokat). Az OTF betű konkrét csomagját külön ellenőrzi.
+7. Mentéssel védve telepíti az asztali dotfile-okat; az eltérő fájlokat
+   megtarthatod vagy mentés után lecserélheted.
+8. Az **Asztali környezet frissítése** lépés még az alkalmazások előtt
+   megkísérli aktiválni a konfigurációt a jelenlegi, megfelelő munkamenetben:
+   - i3: konfigurációellenőrzés (`i3 -C`), `i3-msg reload`,
+     az aktív konfiguráció elérési útjának ellenőrzése. Rendszerkonfig
+     esetén külön jóváhagyással megpróbálható az i3 helyben újraindítása
+     (az elrendezés változhat).
+   - bspwm: a konfiguráció shell-szintaktikai ellenőrzése és kézi módú
+     újrafuttatása, a munkaterületek törlése nélkül. A Keiko Polybar
+     saját újratöltését használja; ha nem fut, indítása külön jóváhagyható.
+   - Hyprland: `hyprctl reload` és elérhető konfigurációs hibák ellenőrzése;
+     a még nem futó Waybar külön jóváhagyással indítható.
+   - XFCE: panel és asztal frissítése; a profil Conky/Fastfetch
+     kiegészítés, nem egy teljes új XFCE téma. A még nem futó Conky
+     i3 és XFCE alatt külön jóváhagyással indítható.
+   Ha nincs egyező, aktív grafikus munkamenet, a lépés **elhalasztott**
+   lesz, nem hiba. Nem indítunk másik grafikus környezetet, nem
+   jelentkeztetünk ki és nem indítjuk újra a gépet. Ha a futó ablakkezelő
+   máshonnan olvassa a konfigurációt, a következő bejelentkezés szükséges
+   lehet. A háttérképet csak a profil helyi beállításai módosíthatják.
+9. Engedélyezi a választott grafikus belépés-kezelőt; nem cserél
+   erőltetve másikat és nem indítja el automatikusan.
+10. Az AMD és NVIDIA driverhez a repó meglévő segédszkriptjét használja,
+    külön előnézettel és kompatibilitási jóváhagyással. A firmware és
+    driver nem helyettesíti a generáció/kernel kompatibilitás vizsgálatát.
+11. Külön telepítési lépésként telepíti a mindennapi alkalmazásokat,
+    telefonos eszközöket, az Echo VLC és Endeavour Care natív csomagjait.
+    Ezután a kiválasztott Python Essentials, Echo VLC és Endeavour Care
+    saját telepítőit/ellenőrzéseit futtatja. A Python Essentials izolált
+    környezetben dolgozik, a Playwright Chromium külön választható.
+12. Ha szükséges, a repó forrásellenőrző segédjével telepíti a yay-t
+    (az **ELLENORIZTEM** jóváhagyás után). A többi AUR alkalmazást —
+    Cisco Secure Client, VMware Horizon Client, madbfs-bin — már a yay
+    interaktív függőségfeloldásával telepíti, külön-külön. A yay diff
+    és szerkesztési menüjében minden AUR célcsomagot és függőséget
+    ellenőrizz (All/A). Nincs `--noconfirm`, nincs automatikus
+    ismeretlen forrásjóváhagyás; a build normál felhasználóként fut.
+    Ha a yay hiányzik, az attól függő lépések nem futnak le felügyelet nélkül.
+13. Opcionálisan engedélyezi a TRIM időzítőt és létrehozza/ütemezi
+    a privát rendszerleltárt. A repót tartsd stabil útvonalon.
+14. Diagnosztikai ellenőrzés és összesítés: sikeres, kihagyott,
+    függőség miatt blokkolt, aktiválásra váró és még függőben lévő
+    lépések, a megmaradt hibák és a mentett napló elérési útja.
 
 A naprakész Arch-csomagadatbázis, megfelelő tükrök, hely és internet
 feltételek. Teljes frissítés előtt ellenőrizd az [Arch híreit](https://archlinux.org/news/).
-Ha csomag hiányzik vagy átnevezték, a telepítő megáll, nem hagyja el
-észrevétlenül. Ellenőrizd a nevet és a tárolókat, javítsd a listát, majd
-commitolt változás után `--new` kapcsolóval kezdd újra.
+Ha csomag hiányzik, a program nem hagyja el észrevétlenül.
+A hiba menüjében újrapróbálhatod, javíthatod vagy a nem kritikus lépést
+kihagyhatod. A csomaglisták idővel változhatnak; a teljes Arch-tároló és AUR
+aktuális elérhetőségét az éles telepítés ellenőrzi, nem a dry-run.
 
 ## Folytatás, naplózás, mentés
 
@@ -117,17 +141,43 @@ sikeres befejezésekor atomikusan frissül a mentett állapot. A parancsok
 továbbra is a /var/log/pacman.log fájlban található, a terminálos
 kimenet nem kerül külön átirányításra. Jelszót nem tárol.
 
-Ha bármelyik lépés hibás vagy megszakítod, az előző, befejezett lépéseket
-a következő indítás átugorja. A hibás lépés részben végrehajtódhatott;
-ellenőrizd a konkrét hibát. Ez nem rendszer-szintű visszagörgetés.
-A legtöbb opcionális lépés külön ki is hagyható folytatáskor,
-a kihagyás szerepel a jelentésben. A már elvégzett csomagtelepítés
-idempotens módon újrafuttatható, a telepítő nem töröl alkalmazásadatokat.
+### Hiba esetén
 
-A folytatáshoz azonos repo elérési út és Git commit szükséges. Ha közben
-frissült a forrás, ellenőrizd az új állapotot és válaszd a `--new` módot.
-A módosított nyomon követett repófájlokkal a telepítő nem indul el.
-A telepítést újraindítás előtt megszakíthatod a csomagfrissítés végén.
+A lépés hibája után választhatsz:
+- újrapróbálás;
+- kihagyás és folytatás (a kritikus rendszerfrissítés kivételével);
+- hibanapló megtekintése (a Quick Start parancsai és hibái, Pacman napló vége);
+- kézi javítás normál felhasználói Bash parancssorban, majd `exit`;
+- megállás és állapot mentése.
+
+A kihagyás valódi kihagyás; nem kerül sikeresként a jelentésbe.
+A függő lépések automatikusan blokkolva lesznek (például dotfile
+és aktiválás, ha a vizuális csomagok nem települtek; az Echo VLC ellenőrzése,
+ha a saját csomagjai hiányoznak). A független feladatok továbbhaladnak.
+A hibás lépés részben végrehajtódhatott; ez nem rendszer-visszagörgetés.
+
+A `--resume` a még függőben lévő lépéseket folytatja. A már befejezett
+tervhez a `--retry-skipped` csak a kihagyott, blokkolt vagy másik
+munkamenetre halasztott lépéseket veszi elő, eredeti sorrendben.
+Sikeres újrapróbáláskor ezek kikerülnek a hibás/kihagyott listából.
+Ha egy újrapróbálást félbeszakítasz, a megkezdett lépés ismét függőben van.
+
+### Folytatás frissített forrásból
+
+A nyomon követett repófájloknak továbbra is tiszta, commitolt állapotban
+kell lenniük. Ha a commit megváltozott, a varázsló megmutatja a régi
+és új azonosítót, lehetőség szerint a Git diff összesítőjét, és külön
+jóváhagyást kér (alapértelmezésben nem). A korábbi állapotot elmenti,
+majd a mentett tervet folytatja. A már kész lépések nem futnak újra;
+ha azok is módosultak és újraellenőrzést szeretnél, használd a `--new`-t.
+
+Az 1.0 állapotfájlokat is felismeri: a közös, korábbi natív csomaglépés
+helyett az új csomagcsoportokat újra ellenőrzi, a többi elvégzett lépést
+megőrzi és a korábbi választásokat átveszi. Az eredeti állapot megmarad
+külön mentésben. Az 1.0.1 új mentéseit az 1.0 nem tudja értelmezni.
+
+A csomagtelepítés a `--needed` használatával nem telepíti újra feleslegesen
+a már naprakész csomagokat; a rendszerfrissítés továbbra is lefuthat.
 
 Az i3 mentéseit a meglévő Keiko Installer kezeli
 (`~/.local/state/keiko-installer/backups/` alapértelmezésben).
@@ -172,9 +222,22 @@ python3 -B scripts/checks/check_repository.py
 ```
 
 A tesztek helyi fixture-ökkel ellenőrzik a csomagválasztást, a hardver
-felismerést, a biztonsági mentést, a szimbolikus linkek elutasítását,
-a dry-run módot, a driver delegálást és a folytatási állapotot.
+felismerést, a biztonsági mentést, az útvonalvédelmet, a dry-run módot,
+a driver delegálást, a csomaghelyettesítést, a kihagyást és függőségi
+blokkolást, a mentett állapot migrációját, az AUR és asztali frissítés
+parancsait, valamint a megszakított újrapróbálást.
 Nem telepítenek csomagot és nem engedélyeznek szolgáltatást.
 A tényleges telepítést friss Arch virtuális gépen vagy külön gépen kell
 élesben ellenőrizni (csomagtárolók, GPU, i3/Wayland/XFCE munkamenet,
 PyPI és AUR).
+
+
+## 1.0.1 – változások (2026-12-21)
+
+- Font Awesome: `otf-font-awesome` a kivezetett TTF csomag helyett.
+- Pacman-alapú függőségi ellenőrzés, lemondott tranzakció felismerése.
+- Vizuális csomagok és dotfile-ok előrehozása; egyező aktív munkamenet frissítése.
+- Csoportonkénti alkalmazástelepítés és yay alapú AUR-függőségfeloldás.
+- Hibamenü újrapróbálással, kihagyással, kézi javítással és naplóval.
+- `--retry-skipped`, állapotmigráció, jóváhagyott folytatás commitcsere után.
+- Új offline regressziós tesztek. Az éles VM-próba továbbra is szükséges.

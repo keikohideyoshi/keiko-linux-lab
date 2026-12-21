@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import deque
 from dataclasses import asdict, dataclass
 import datetime as dt
 import fcntl
@@ -16,6 +17,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 
 HERE = Path(__file__).resolve().parent
@@ -23,11 +25,15 @@ REPO = HERE.parent
 INSTALLER = REPO / "installers/keiko-endeavouros"
 SCRIPTS = REPO / "scripts/installation"
 PYTHON = REPO / "Python Essentials"
-SCHEMA = 1
+VERSION = "1.0.1"
+SCHEMA = 2
 PACKAGE = re.compile(r"[A-Za-z0-9_+@][A-Za-z0-9_+@.-]*\Z")
 DESKTOPS = ("i3", "bspwm", "hyprland", "xfce4")
 NVIDIA = ("nvidia-open", "nvidia-open-lts", "nvidia-open-dkms")
 AUR = ("yay", "cisco-secure-client", "vmware-horizon-client", "madbfs-bin")
+# A desktop font is not interchangeable with a web-only font.
+EXACT_PACKAGES = {"otf-font-awesome"}
+
 
 
 class Stop(RuntimeError):
@@ -72,6 +78,21 @@ def installed(package):
                           stderr=subprocess.DEVNULL).returncode == 0
 
 
+def missing_packages(packages):
+    """Use ALPM dependency semantics; reject unexpected database failures."""
+    if not packages:
+        return []
+    proc = subprocess.run(["pacman", "-T", *packages], capture_output=True, text=True)
+    missing = proc.stdout.split()
+    if proc.returncode not in (0, 127) or any(x not in packages for x in missing):
+        raise Stop("A Pacman függőségellenőrzése sikertelen: " + proc.stderr.strip())
+    if (proc.returncode == 0) != (not missing):
+        raise Stop("A Pacman függőségellenőrzése ellentmondásos eredményt adott.")
+    missing_set = set(missing)
+    missing_set.update(pkg for pkg in packages if pkg in EXACT_PACKAGES and not installed(pkg))
+    return [pkg for pkg in packages if pkg in missing_set]
+
+
 def hardware(sysfs=Path("/sys/bus/pci/devices"), cpuinfo=Path("/proc/cpuinfo")):
     # Detect PCI display vendors, not driver compatibility, and allow multiple GPUs.
     vendors = set()
@@ -96,7 +117,8 @@ def read_packages(path):
             if not PACKAGE.fullmatch(name):
                 raise Stop(f"Érvénytelen csomagnév: {path}: {name}")
             result.append(name)
-    return result
+    # Normalize all inherited lists, not just the i3-specific addition.
+    return list(dict.fromkeys("otf-font-awesome" if x == "ttf-font-awesome" else x for x in result))
 
 
 def safe_path(path):
@@ -231,6 +253,12 @@ def design():
     info("\n=== Opcionális AUR csomagok ===")
     info("Nem hivatalos csomagforrás. Mindegyiknél külön forráskód-ellenőrzés szükséges.")
     aur = [pkg for pkg in AUR if not installed(pkg) and yes(f"Felajánljuk a(z) {pkg} ellenőrzött AUR telepítését?")]
+    if any(pkg != "yay" for pkg in aur) and not shutil.which("yay") and "yay" not in aur:
+        info("A kiválasztott AUR alkalmazások függőségeihez yay szükséges.")
+        if yes("A yay ellenőrzött telepítését is felvegyük a tervbe?", True):
+            aur.insert(0, "yay")
+        else:
+            info("A yay nélkül az AUR alkalmazásokat csak később lehet telepíteni.")
     trim = yes("Engedélyezzük a heti fstrim.timer egységet? (csak TRIM-et támogató SSD esetén)")
     inventory = yes("Napi privát automatikus rendszerleltár?", True)
     plan = Plan(desktop, daily, audio, manager, microcode, intel, amd, nvidia, phone, echo, care, tf, browser, aur, trim, inventory)
@@ -238,30 +266,31 @@ def design():
     return plan
 
 
-def native_packages(p):
-    # Reuse canonical package lists, selecting only the chosen desktop.
+def system_packages():
+    return ["python", "git", "base-devel", "pciutils"]
+
+
+def visual_packages(p):
+    # Keep desktop/session dependencies ahead of non-visual applications.
     base = read_packages(SCRIPTS / "packages/base.txt")
     apps = read_packages(SCRIPTS / "packages/applications.txt")
     if p.desktop == "i3":
-        # The existing default is a combined i3/application manifest.
         desktop = [x for x in read_packages(INSTALLER / "packages/repo-explicit.txt") if x not in apps]
         desktop += ["xorg-server", "xorg-xinit", "xorg-xsetroot", "xorg-setxkbmap",
-                    "lm_sensors", "papirus-icon-theme", "ttf-font-awesome", "xdg-user-dirs",
-                    "firefox"]  # browser keybinding fallback
+                    "lm_sensors", "papirus-icon-theme", "otf-font-awesome", "xdg-user-dirs",
+                    "firefox"]
     elif p.desktop in {"bspwm", "hyprland"}:
         desktop = read_packages(REPO / "dotfiles" / p.desktop / "packages-arch.txt")
         if p.desktop == "bspwm":
             desktop += ["xorg-server", "xorg-xinit", "polkit-gnome", "feh", "dex", "xdg-user-dirs"]
     else:
-        # XFCE is a stock session with only the repository's monitor/theme add-ons.
         desktop = ["xfce4-session", "xfce4-panel", "xfce4-settings", "xfdesktop", "xfwm4",
                    "xfce4-appfinder", "xfce4-terminal", "xfce4-power-manager", "xfce4-notifyd",
                    "thunar", "tumbler", "xorg-server", "xorg-xinit", "conky", "fastfetch",
                    "noto-fonts", "ttf-nerd-fonts-symbols", "iproute2", "playerctl",
                    "polkit-gnome", "xdg-user-dirs"]
-    packages = base + ["python", "base-devel", "pciutils", "mesa", "linux-firmware", "polkit", "xdg-utils"] + desktop
-    if p.daily:
-        packages += apps + ["vlc-plugins-all"]
+    packages = base + ["mesa", "linux-firmware", "polkit", "xdg-utils", "fontconfig",
+                       "otf-font-awesome", "papirus-icon-theme"] + desktop
     if p.manager == "lightdm":
         packages += ["lightdm", "lightdm-gtk-greeter"]
     elif p.manager == "sddm":
@@ -272,13 +301,27 @@ def native_packages(p):
         packages.append(p.microcode)
     if p.intel:
         packages += ["vulkan-intel", "vulkan-icd-loader", "vulkan-tools"]
+    return list(dict.fromkeys(x for x in packages if x not in system_packages()))
+
+
+def application_groups(p):
+    groups = {}
+    if p.daily:
+        groups["applications"] = read_packages(SCRIPTS / "packages/applications.txt") + ["vlc-plugins-all"]
     if p.phone:
-        packages += ["scrcpy", "android-tools"]
+        groups["phone-packages"] = ["scrcpy", "android-tools"]
     if p.echo:
-        packages += ["vlc", "vlc-plugins-all", "ffmpeg", "deno", "python-pip", "xcb-util-cursor"]
+        groups["echo-packages"] = ["vlc", "vlc-plugins-all", "ffmpeg", "deno", "python-pip", "xcb-util-cursor"]
     if p.care:
-        packages += ["pyside6", "pacman-contrib", "polkit", "util-linux", "procps-ng",
-                     "coreutils", "findutils", "systemd"]
+        groups["care-packages"] = ["pyside6", "pacman-contrib", "polkit", "util-linux", "procps-ng",
+                                   "coreutils", "findutils", "systemd"]
+    return groups
+
+
+def native_packages(p):
+    packages = system_packages() + visual_packages(p)
+    for group in application_groups(p).values():
+        packages.extend(group)
     return list(dict.fromkeys(packages))
 
 
@@ -287,7 +330,35 @@ def script(folder, name, *args):
 
 
 def planned_steps(p):
-    # All optional native upgrades and AUR builds precede Python venv creation.
+    # Full upgrade first; visual changes become usable before lengthy app builds.
+    steps = ["system", "visual-packages", "desktop", "refresh-desktop"]
+    if p.manager:
+        steps.append("display")
+    if p.amd:
+        steps.append("amd")
+    if p.nvidia:
+        steps.append("nvidia")
+    steps.extend(application_groups(p))
+    if p.tf:
+        steps.append("tf")
+    if p.echo:
+        steps.append("echo")
+    if p.care:
+        steps.append("care")
+    # Explicit yay selection always precedes dependent targets, even in old plans.
+    if "yay" in p.aur:
+        steps.append("aur:yay")
+    steps.extend("aur:" + pkg for pkg in p.aur if pkg != "yay")
+    if p.trim:
+        steps.append("trim")
+    if p.inventory:
+        steps.append("inventory")
+    steps.append("check")
+    return steps
+
+
+def legacy_steps(p):
+    """1.0 ordering, only for validating and migrating existing state."""
     steps = ["native"]
     if p.amd:
         steps.append("amd")
@@ -295,27 +366,54 @@ def planned_steps(p):
         steps.append("nvidia")
     steps.extend("aur:" + pkg for pkg in p.aur)
     steps.append("desktop")
-    if p.manager:
-        steps.append("display")
-    if p.trim:
-        steps.append("trim")
-    if p.tf:
-        steps.append("tf")
-    if p.echo:
-        steps.append("echo")
-    if p.care:
-        steps.append("care")
-    if p.inventory:
-        steps.append("inventory")
-    steps.append("check")
-    return steps
+    for flag, key in ((p.manager, "display"), (p.trim, "trim"), (p.tf, "tf"),
+                      (p.echo, "echo"), (p.care, "care"), (p.inventory, "inventory")):
+        if flag:
+            steps.append(key)
+    return steps + ["check"]
+
+
+LABELS = {
+    "system": "Teljes rendszerfrissítés és alapcsomagok",
+    "visual-packages": "Vizuális és asztali csomagok",
+    "desktop": "Asztali dotfile-ok (mentéssel)",
+    "refresh-desktop": "Asztali környezet frissítése",
+    "display": "Grafikus bejelentkezés engedélyezése",
+    "amd": "AMD grafikus driver", "nvidia": "NVIDIA grafikus driver",
+    "applications": "Mindennapi alkalmazások", "phone-packages": "Telefonos eszközök",
+    "echo-packages": "Echo VLC csomagfüggőségek", "care-packages": "Endeavour Care csomagfüggőségek",
+    "tf": "Python Essentials", "echo": "Echo VLC", "care": "Endeavour Care",
+    "trim": "TRIM időzítő", "inventory": "Rendszerleltár", "check": "Végső ellenőrzés",
+}
+
+
+def label(key):
+    return LABELS.get(key, "AUR: " + key.split(":", 1)[-1])
+
+
+def prerequisites(key, plan):
+    # Only genuine dependencies should block other work after a skip.
+    if key == "system":
+        return []
+    requirements = ["system"]
+    if key == "desktop":
+        requirements.append("visual-packages")
+    if key == "refresh-desktop":
+        requirements.extend(["visual-packages", "desktop"])
+    if key == "display":
+        requirements.append("visual-packages")
+    if key in {"echo", "care"}:
+        requirements.append(key + "-packages")
+    return requirements
 
 
 def show_plan(p):
     info("\n=== Telepítési terv ===")
     info("Asztali profil: " + p.desktop)
     info("Grafikus bejelentkezés: " + (p.manager or "kézi indítás / meglévő kezelő"))
-    info("Lépések: " + " → ".join(planned_steps(p)))
+    info("Lépések (a megjelenés elsőbbséget élvez):")
+    for i, key in enumerate(planned_steps(p), 1):
+        info(f"  {i:2}. {label(key)}")
     info("Hivatalos csomagok (teljes rendszerfrissítéssel, nem részleges frissítés):")
     info("  " + " ".join(native_packages(p)))
     if p.amd:
@@ -326,7 +424,7 @@ def show_plan(p):
         info("Python Essentials: saját hivatalos natív csomaglistája + izolált TF venv" +
              (" + Playwright Chromium" if p.browser else ", Chromium nélkül"))
     if p.aur:
-        info("AUR: " + ", ".join(p.aur) + " (egyenkénti kézi jóváhagyás)")
+        info("AUR: " + ", ".join(p.aur) + " (yay függőségfeloldással, kézi forrásellenőrzéssel)")
     info("A konfigurációk másolása mentéssel történik; meglévő eltérő fájlokról külön dönthetsz.")
     info("Nem módosítunk partíciót, bootloadert, hálózatot, autologint vagy személyes adatokat.")
     info("A műveletek nem atomi rendszer-visszaállítások; megszakítás után folytathatók.")
@@ -394,19 +492,73 @@ def display_guard(manager):
 
 
 class Run:
-    def __init__(self, path, plan, commit, completed=None, skipped=None):
+    def __init__(self, path, plan, commit, completed=None, skipped=None,
+                 blocked=None, deferred=None, failures=None):
         self.path, self.plan, self.commit = path, plan, commit
         self.completed = list(completed or [])
         self.skipped = list(skipped or [])
+        self.blocked = dict(blocked or {})
+        self.deferred = dict(deferred or {})
+        self.failures = dict(failures or {})
+        self.migrated = False
         ordered = planned_steps(plan)
-        if self.completed != ordered[:len(self.completed)] or any(s not in self.completed for s in self.skipped):
+        terminal = self.completed + self.skipped + list(self.blocked) + list(self.deferred)
+        if (len(terminal) != len(set(terminal)) or any(k not in ordered for k in terminal)
+                or any(k not in ordered for k in self.failures)
+                or any(k != "refresh-desktop" for k in self.deferred)
+                or "system" in self.skipped or "system" in self.blocked):
             raise Stop("Sérült folytatási állapot.")
+        if any(not isinstance(v, str) for d in (self.blocked, self.deferred, self.failures) for v in d.values()):
+            raise Stop("Sérült folytatási állapot.")
+
+    def remaining(self):
+        terminal = set(self.completed) | set(self.skipped) | self.blocked.keys() | self.deferred.keys()
+        return [k for k in planned_steps(self.plan) if k not in terminal]
+
+    def retryable(self):
+        retry = set(self.skipped) | self.blocked.keys() | self.deferred.keys()
+        return [k for k in planned_steps(self.plan) if k in retry]
 
     def save(self):
         atomic(self.path / "state.json", (json.dumps({
             "schema": SCHEMA, "repository": str(REPO), "commit": self.commit,
-            "plan": asdict(self.plan), "completed": self.completed, "skipped": self.skipped
+            "plan": asdict(self.plan), "completed": self.completed, "skipped": self.skipped,
+            "blocked": self.blocked, "deferred": self.deferred, "failures": self.failures
         }, ensure_ascii=False, indent=2) + "\n").encode())
+
+    def clear_outcome(self, key):
+        for entries in (self.completed, self.skipped):
+            if key in entries:
+                entries.remove(key)
+        self.blocked.pop(key, None)
+        self.deferred.pop(key, None)
+        self.failures.pop(key, None)
+
+    def report(self):
+        info("\n=== Telepítési összesítő ===")
+        info(f"Sikeres: {len(self.completed)} | Kihagyott: {len(self.skipped)} | "
+             f"Függőség miatt elhalasztott: {len(self.blocked)} | "
+             f"Későbbi aktiválás: {len(self.deferred)} | Függőben: {len(self.remaining())} | "
+             f"Rögzített hibák: {len(self.failures)}")
+        for key in planned_steps(self.plan):
+            if key in self.completed:
+                status = "SIKERES"
+            elif key in self.skipped:
+                status = "KIHAGYVA"
+            elif key in self.blocked:
+                status = "BLOKKOLVA: " + self.blocked[key]
+            elif key in self.deferred:
+                status = "ELHALASZTVA: " + self.deferred[key]
+            else:
+                status = "FÜGGŐBEN"
+            if key in self.failures:
+                status += " (utolsó hiba: " + self.failures[key] + ")"
+            info(f"  {label(key)}: {status}")
+        if self.remaining():
+            info("Folytatás: ./install.sh --resume")
+        if self.retryable():
+            info("Kihagyott/elhalasztott lépések újrapróbálása: ./install.sh --retry-skipped")
+        info(f"Állapot és napló: {self.path}")
 
     def log(self, message):
         line = f"{dt.datetime.now().astimezone().isoformat(timespec='seconds')} {message}"
@@ -426,29 +578,178 @@ class Run:
             raise Stop(f"Sikertelen parancs ({code}). A hibát javítsd, majd folytasd a Quick Startot.")
         return code
 
-    def aur(self, pkg):
-        if installed(pkg):
-            info(f"{pkg} már telepítve van.")
+    def verify_current_system(self):
+        # A declined sysupgrade can exit with status 0. Check the synced DB.
+        proc = subprocess.run(["pacman", "-Qu"], capture_output=True, text=True)
+        if proc.returncode not in (0, 1) or proc.stderr.strip():
+            raise Stop("Nem ellenőrizhető a teljes rendszerfrissítés: " + proc.stderr.strip())
+        if proc.stdout.strip():
+            raise Stop("A rendszerfrissítés nem teljes: " + ", ".join(proc.stdout.splitlines()[:12]))
+
+    def install_native(self, packages):
+        self.call(["sudo", "-v"])
+        # Keep each transaction a full upgrade (also safe on a later resume).
+        self.call(["sudo", "pacman", "-Syu", "--needed", "--", *packages])
+        missing = missing_packages(packages)
+        if missing:
+            raise Stop("Nem települt minden kiválasztott csomag: " + ", ".join(missing))
+        self.verify_current_system()
+
+    def install_yay(self):
+        # Bootstrap only yay with the existing explicit source-review helper.
+        # Its dependencies are available from the official repositories.
+        if shutil.which("yay"):
+            info("A yay már elérhető.")
             return True
+        self.verify_current_system()
         helper = SCRIPTS / "aur-package-installer.sh"
-        area = private_dir(self.path / ("aur-" + pkg + "-" + uuid.uuid4().hex[:8]))
-        self.call(["bash", helper, "--fetch", pkg, "--directory", area])
-        if not yes(f"Letölthetjük a(z) {pkg} AUR forrását ellenőrzéshez?"):
+        area = private_dir(self.path / ("aur-yay-" + uuid.uuid4().hex[:8]))
+        self.call(["bash", helper, "--fetch", "yay", "--directory", area])
+        if not yes("Letölthetjük a yay AUR forrását ellenőrzéshez?"):
             return False
-        self.call(["bash", helper, "--fetch", pkg, "--directory", area, "--apply"])
+        self.call(["bash", helper, "--fetch", "yay", "--directory", area, "--apply"])
         entries = [p for p in area.iterdir() if p.is_dir() and not p.is_symlink()]
         if len(entries) != 1:
-            raise Stop("Nem azonosítható az AUR checkout.")
+            raise Stop("Nem azonosítható a yay AUR checkout.")
         checkout = entries[0]
-        info(f"Másik terminálban ellenőrizd a PKGBUILD-et és az összes többi fájlt:\n  cd {shlex.quote(str(checkout))}")
-        info("Ne futtass ismeretlen vagy ellenőrizetlen kódot. Nézd át a forrásokat és a függőségeket is.")
+        info(f"Másik terminálban ellenőrizd a PKGBUILD-et és minden fájlt:\n  cd {shlex.quote(str(checkout))}")
         if input("Ha mindent ellenőriztél és jóváhagyod, írd be: ELLENORIZTEM (egyébként kihagyás): ").strip() != "ELLENORIZTEM":
             return False
         self.call(["bash", helper, "--build", checkout, "--reviewed", "--install"])
         self.call(["bash", helper, "--build", checkout, "--reviewed", "--install", "--apply"])
+        if not shutil.which("yay"):
+            raise Stop("A yay nem települt.")
+        return True
+
+    def aur(self, pkg):
+        if pkg == "yay":
+            return self.install_yay()
+        if installed(pkg):
+            info(f"{pkg} már telepítve van.")
+            return True
+        if not shutil.which("yay"):
+            info("A yay hiányzik; szükséges az AUR-függőségek feloldásához.")
+            if not yes("Felajánljuk a yay ellenőrzött telepítését?", False):
+                return False
+            if not self.install_yay():
+                return False
+        self.verify_current_system()
+        info("A yay a hivatalos és AUR függőségeket is feloldja.")
+        info("A diff és szerkesztési menüben minden célcsomagot és AUR-függőséget nézz át (All/A).")
+        info("Ha valamelyik forrásban nem bízol, szakítsd meg a yay futását.")
+        if not yes(f"Indítsuk a(z) {pkg} ellenőrzött yay telepítését?"):
+            return False
+        self.call(["yay", "-S", "--needed", "--confirm", "--cleanmenu", "--diffmenu", "--editmenu",
+                   "--noanswerclean", "--noanswerdiff", "--noansweredit", "--", pkg])
+        # Do not mistake a declined transaction or partial build for success.
         if not installed(pkg):
             raise Stop(f"Az AUR-csomag nem települt: {pkg}")
         return True
+
+    def start_visual_tool(self, name, cmd):
+        """Offer to start a missing visual component without killing other sessions."""
+        if not shutil.which(name):
+            return
+        proc = subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", name],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if proc.returncode == 0:
+            info(f"{name} már fut; nem indítunk második példányt.")
+            return
+        if proc.returncode != 1:
+            raise Stop(f"Nem ellenőrizhető a(z) {name} folyamat.")
+        if not yes(f"Indítsuk el a Keiko {name} vizuális elemet most?", True):
+            return
+        path = safe_path(self.path / (name + "-visual.log"))
+        fd = os.open(path, os.O_CREAT | os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        self.log("$ " + shlex.join(str(x) for x in cmd))
+        with os.fdopen(fd, "ab") as stream:
+            child = subprocess.Popen([str(x) for x in cmd], stdin=subprocess.DEVNULL,
+                                     stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            code = child.wait(timeout=1.5)
+        except subprocess.TimeoutExpired:
+            info(f"{name} elindult (napló: {path})")
+        else:
+            if code:
+                raise Stop(f"{name} nem indult el ({code}); napló: {path}")
+            info(f"{name} indítóparancsa befejeződött (napló: {path})")
+
+    def refresh_desktop(self):
+        """Refresh only the selected, reachable session; never log out."""
+        p = self.plan
+        env = os.environ
+        home = Path.home()
+        config = home / ".config"
+        if p.desktop == "i3" and env.get("DISPLAY") and shutil.which("i3-msg"):
+            probe = subprocess.run(["i3-msg", "-t", "get_version"], capture_output=True, text=True)
+            if probe.returncode == 0:
+                target = config / "i3/config"
+                self.call(["i3", "-C", "-c", target])
+                self.log("$ i3-msg reload")
+                result = subprocess.run(["i3-msg", "reload"], capture_output=True, text=True)
+                self.log(result.stdout.strip() or result.stderr.strip() or f"Kilépési kód: {result.returncode}")
+                reply = json.loads(result.stdout) if result.returncode == 0 else []
+                if (not isinstance(reply, list) or not reply
+                        or not all(isinstance(item, dict) and item.get("success") for item in reply)):
+                    raise Stop("Az i3 konfiguráció újratöltése sikertelen.")
+                # A session started with an explicit different config may not switch.
+                loaded = json.loads(output("i3-msg", "-t", "get_version")).get("loaded_config_file_name")
+                if loaded and Path(loaded).resolve() != target.resolve() and loaded in {
+                        "/etc/i3/config", "/etc/xdg/i3/config"}:
+                    info("Az i3 a rendszer alapértelmezett konfigurációját használja.")
+                    if yes("Megpróbáljuk az i3 helyben újraindítását? (Ablakok megmaradnak, elrendezés változhat.)"):
+                        self.call(["i3-msg", "restart"])
+                        for _ in range(10):
+                            time.sleep(0.3)
+                            try:
+                                loaded = json.loads(output("i3-msg", "-t", "get_version")).get("loaded_config_file_name")
+                            except (OSError, ValueError, subprocess.SubprocessError):
+                                continue
+                            if loaded and Path(loaded).resolve() == target.resolve():
+                                break
+                if not loaded or Path(loaded).resolve() != target.resolve():
+                    return "Az i3 másik konfigurációt használ; a Keiko profil a következő bejelentkezéskor tölthető be."
+                info("Az i3 konfiguráció és i3bar újratöltve.")
+                if (config / "conky/start.sh").is_file():
+                    self.start_visual_tool("conky", ["bash", config / "conky/start.sh"])
+                return True
+        elif p.desktop == "bspwm" and env.get("DISPLAY") and shutil.which("bspc"):
+            probe = subprocess.run(["bspc", "query", "-M"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if probe.returncode == 0:
+                target = config / "bspwm/bspwmrc"
+                self.call(["bash", "-n", target])
+                # This profile accepts 'manual': update settings without resetting desktops.
+                self.call(["bash", target, "manual"])
+                info("A bspwm ablakbeállításai frissültek. A Polybar --reload módban követi a saját konfigurációját.")
+                if (config / "polybar/launch.sh").is_file():
+                    self.start_visual_tool("polybar", ["bash", config / "polybar/launch.sh"])
+                info("Az esetleg más konfigurációval indított panel/gyorsbillentyűk a következő belépéskor frissülnek.")
+                return True
+        elif p.desktop == "hyprland" and env.get("WAYLAND_DISPLAY") and env.get("HYPRLAND_INSTANCE_SIGNATURE") and shutil.which("hyprctl"):
+            probe = subprocess.run(["hyprctl", "version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if probe.returncode == 0:
+                self.call(["hyprctl", "reload"])
+                errors = output("hyprctl", "configerrors")
+                if errors.strip():
+                    raise Stop("Hyprland konfigurációs hiba: " + errors)
+                info("A Hyprland konfiguráció újratöltve. Az esetleg más konfigurációval futó Waybar a következő belépéskor frissül.")
+                if (config / "waybar/config").is_file() and (config / "waybar/style.css").is_file():
+                    self.start_visual_tool("waybar", ["waybar", "-c", config / "waybar/config",
+                                                     "-s", config / "waybar/style.css"])
+                return True
+        elif p.desktop == "xfce4" and env.get("DISPLAY") and "xfce" in (
+                env.get("XDG_CURRENT_DESKTOP", "") + ":" + env.get("DESKTOP_SESSION", "")).lower():
+            # XFCE's shipped profile is only Conky/Fastfetch, not a custom panel/theme.
+            if not shutil.which("xfce4-panel"):
+                raise Stop("Az XFCE panel nem érhető el.")
+            self.call(["xfce4-panel", "--restart"])
+            if shutil.which("xfdesktop"):
+                self.call(["xfdesktop", "--reload"])
+            info("Az XFCE panel és asztal frissítve.")
+            if (config / "conky/start.sh").is_file():
+                self.start_visual_tool("conky", ["bash", config / "conky/start.sh"])
+            return True
+        return "Nincs aktív, megfelelő grafikus munkamenet; a profil a következő belépéskor használható."
 
     def desktop(self):
         p = self.plan
@@ -474,16 +775,14 @@ class Run:
 
     def step(self, key):
         p = self.plan
-        if key == "native":
-            self.call(["sudo", "-v"])
-            cmd = ["sudo", "pacman", "-Syu", "--needed", "--", *native_packages(p)]
-            # Do not silently drop renamed/missing packages or use pacman -Sy alone.
-            self.call(cmd)
-            # Pacman can return normally when the user declines a transaction.
-            present = set(output("pacman", "-Qq").splitlines())
-            missing = [pkg for pkg in native_packages(p) if pkg not in present]
-            if missing:
-                raise Stop("Nem települt minden kiválasztott csomag: " + ", ".join(missing))
+        if key == "system":
+            self.install_native(system_packages())
+        elif key == "visual-packages":
+            self.install_native(visual_packages(p))
+        elif key in application_groups(p):
+            self.install_native(application_groups(p)[key])
+        elif key == "refresh-desktop":
+            return self.refresh_desktop()
         elif key in ("amd", "nvidia"):
             helper = "radeon-script.sh" if key == "amd" else "nvidia-script.sh"
             args = [] if key == "amd" else ["--driver", p.nvidia]
@@ -536,46 +835,109 @@ class Run:
             raise Stop("Ismeretlen telepítési lépés.")
         return True
 
-    def execute(self):
-        steps = planned_steps(self.plan)
-        for key in steps[len(self.completed):]:
-            self.log(f"Lépés {len(self.completed) + 1}/{len(steps)}: {key}")
-            if key not in {"native", "desktop", "check"}:
-                decision = choose("Végrehajtás vagy megszakítás?", [
-                    ("run", "Lépés végrehajtása"),
-                    ("pause", "Szüneteltetés, később folytatom"),
-                    ("skip", "E lépés kihagyása (külön rögzítjük)")
-                ], "run")
-                if decision == "pause":
-                    raise Stop("Megálltunk; a lépés még nem indult el.")
-                success = self.step(key) if decision == "run" else False
+    def error_menu(self, key):
+        options = [("retry", "Újrapróbálás")]
+        if key != "system":
+            options.append(("skip", "Hibás lépés kihagyása és folytatás"))
+        options.extend([("log", "Hibanapló megtekintése"),
+                        ("shell", "Parancssor megnyitása kézi javításhoz"),
+                        ("pause", "Megállás, állapot mentése")])
+        while True:
+            decision = choose(f"Hogyan folytassuk? ({label(key)})", options, "pause")
+            if decision == "log":
+                for path, limit in ((self.path / "run.log", 60), (Path("/var/log/pacman.log"), 25)):
+                    try:
+                        with path.open(encoding="utf-8", errors="replace") as stream:
+                            info(f"--- {path} ---")
+                            info("".join(deque(stream, maxlen=limit)).rstrip())
+                    except OSError as exc:
+                        info(f"Napló nem olvasható: {exc}")
+            elif decision == "shell":
+                info("Normál felhasználói Bash parancssor. Visszatérés: exit")
+                self.call(["bash", "-i"], cwd=REPO, allow_failure=True)
+                # The running Python code must not continue with changed source files.
+                if preflight() != self.commit:
+                    raise Stop("A forrás megváltozott. Indítsd újra a Quick Startot --resume kapcsolóval.")
             else:
-                if not yes("Folytatod ezt a lépést?", True):
-                    raise Stop("Megálltunk; a lépés még nem indult el.")
-                success = self.step(key)
-            if not success:
+                return decision
+
+    def execute(self, retry_only=False):
+        steps = planned_steps(self.plan)
+        selected = self.retryable() if retry_only else self.remaining()
+        for key in selected:
+            self.log(f"Lépés {steps.index(key) + 1}/{len(steps)}: {label(key)}")
+            needed = [dep for dep in prerequisites(key, self.plan) if dep not in self.completed]
+            if key.startswith("aur:") and key != "aur:yay" and not installed(key.split(":", 1)[1]):
+                if "aur:yay" in steps and not shutil.which("yay"):
+                    needed.append("aur:yay")
+            if needed:
+                self.clear_outcome(key)
+                self.blocked[key] = ", ".join(label(dep) for dep in needed)
+                self.save()
+                self.log(f"{key}: függőség miatt elhalasztva ({self.blocked[key]})")
+                continue
+            options = [("run", "Lépés végrehajtása")]
+            if key != "system":
+                options.append(("skip", "Lépés kihagyása"))
+            options.append(("pause", "Szüneteltetés, később folytatom"))
+            decision = choose("Végrehajtás?", options, "run")
+            if decision == "pause":
+                self.report()
+                raise Stop("Megálltunk; a lépés még nem indult el.")
+            prior_failure = self.failures.get(key)
+            self.clear_outcome(key)
+            self.save()  # a retry interrupted mid-step becomes pending, not successful
+            if decision == "skip":
                 self.skipped.append(key)
-            self.completed.append(key)
+                if prior_failure:
+                    self.failures[key] = prior_failure
+            else:
+                while True:
+                    try:
+                        result = self.step(key)
+                        if result is False and key == "system":
+                            raise Stop("Az alapvető rendszerfrissítés nem hagyható ki.")
+                    except (Stop, OSError, ValueError, subprocess.SubprocessError) as exc:
+                        self.failures[key] = str(exc)
+                        self.save()
+                        self.log(f"[HIBA] {label(key)}: {exc}")
+                        decision = self.error_menu(key)
+                        if decision == "retry":
+                            continue
+                        if decision == "skip" and key != "system":
+                            self.skipped.append(key)
+                            break
+                        self.report()
+                        raise Stop("Megálltunk; az aktuális lépés a javítás után folytatható.") from exc
+                    else:
+                        self.failures.pop(key, None)
+                        if result is True:
+                            self.completed.append(key)
+                        elif isinstance(result, str):
+                            self.deferred[key] = result
+                        else:
+                            self.skipped.append(key)
+                        break
             self.save()
-            self.log(f"{key}: {'kész' if success else 'kihagyva a felhasználó döntése alapján'}")
-            if key == "native":
+            if key in self.completed:
+                self.log(f"{key}: sikeres")
+            elif key in self.deferred:
+                self.log(f"{key}: elhalasztva ({self.deferred[key]})")
+            else:
+                self.log(f"{key}: kihagyva a felhasználó döntése alapján")
+            if key == "system" and key in self.completed:
                 info("Ha a teljes frissítés kernelt vagy kritikus rendszerkomponenst érintett, indokolt lehet újraindítani.")
                 if not yes("Folytatod újraindítás nélkül?", True):
                     raise Stop("A csomagok telepítve. Újraindítás után indítsd újra a Quick Startot.")
-        info("\n=== A kiválasztott lépések befejeződtek ===")
-        if self.skipped:
-            info("Kihagyott lépések: " + ", ".join(self.skipped))
-        info(f"Állapot és napló: {self.path}")
-        info("A rendszerindítás és a valódi grafikus működés még ellenőrizendő.")
-        if self.plan.manager and "display" not in self.skipped:
-            info("Újraindítás után válaszd ki a belépőképernyőn a kiválasztott munkamenetet.")
+        self.report()
+        if self.plan.manager and "display" in self.completed:
+            info("A következő grafikus bejelentkezésnél válaszd ki a kiválasztott munkamenetet.")
         else:
             command = {"i3": "startx /usr/bin/i3", "bspwm": "startx /usr/bin/bspwm",
                        "hyprland": "Hyprland", "xfce4": "startxfce4"}[self.plan.desktop]
             info("Kézi indítás (helyi TTY-ből, nem meglévő grafikus munkamenetből): " + command)
-        info("A hálózat, helyi billentyűzet, monitor, háttérkép, időjárás/API-kulcs és bootloader/mikroprogram tényleges beállítását ellenőrizd.")
-        info("A TF-alkalmazások és adatbázisaik külön telepítendők; lásd a Python Essentials README-jét.")
-        if self.plan.inventory and "inventory" not in self.skipped:
+        info("A valódi grafikus működést, hálózatot, monitort, helyi billentyűzetet és háttérképet ellenőrizd.")
+        if self.plan.inventory and "inventory" in self.completed:
             info("A repó helyét ne változtasd meg a leltáridőzítő letiltása nélkül.")
         info("Nincs automatikus újraindítás.")
 
@@ -610,27 +972,72 @@ def state_root():
     return base / "keiko-quick-start"
 
 
-def recent_run(root):
+def recent_run(root, include_finished=False):
     for path in sorted(root.glob("run-*"), reverse=True):
         if path.is_symlink() or not path.is_dir():
             continue
         record = safe_path(path / "state.json")
         if not record.is_file():
             continue
+        private_dir(path)
         data = json.loads(record.read_text(encoding="utf-8"))
-        if data.get("schema") != SCHEMA:
-            raise Stop("Nem támogatott korábbi Quick Start állapotverzió.")
-        if data["repository"] != str(REPO):
+        if data.get("repository") != str(REPO):
             continue
+        schema = data.get("schema")
+        if schema not in (1, SCHEMA):
+            raise Stop("Nem támogatott Quick Start állapotverzió.")
         plan = Plan(**data["plan"])
         plan.validate()
-        run = Run(path, plan, data["commit"], data["completed"], data["skipped"])
-        if len(run.completed) < len(planned_steps(plan)):
-            private_dir(path)
-            return run
-        # The newest local completed run supersedes older incomplete runs.
-        return None
+        if schema == 1:
+            old_order = legacy_steps(plan)
+            done, skipped = data["completed"], data["skipped"]
+            if (done != old_order[:len(done)] or len(set(skipped)) != len(skipped)
+                    or any(key not in done or key in {"native", "desktop", "check"} for key in skipped)):
+                raise Stop("Sérült 1.0 folytatási állapot.")
+            # Keep the original choices and completed independent tasks.
+            # The old combined package transaction must be rechecked in new phases.
+            completed = [key for key in planned_steps(plan)
+                         if key in done and key not in skipped and key != "check"]
+            run = Run(path, plan, data["commit"], completed,
+                      [key for key in skipped if key in planned_steps(plan)])
+            run.migrated = True
+        else:
+            run = Run(path, plan, data["commit"], data["completed"], data["skipped"],
+                      data["blocked"], data["deferred"], data["failures"])
+        # The newest local run supersedes older incomplete runs.
+        return run if include_finished or run.remaining() else None
     return None
+
+
+def accept_saved_run(run, commit):
+    """Review version changes explicitly, retain successful work, archive old state."""
+    changed = run.commit != commit
+    if changed:
+        info("A repó commitja változott a mentett terv óta.")
+        info(f"  Korábbi: {run.commit}\n  Jelenlegi: {commit}")
+        if re.fullmatch(r"[a-fA-F0-9]{40,64}", run.commit):
+            try:
+                info(output("git", "-C", str(REPO), "diff", "--stat", run.commit, commit, "--"))
+            except subprocess.SubprocessError:
+                info("A korábbi commit változáslistája nem érhető el.")
+        info("Csak ellenőrzött, tiszta és commitolt forrással folytass.")
+        info("A kész lépések nem futnak újra automatikusan; teljes újraellenőrzéshez --new.")
+    if run.migrated:
+        info("1.0 állapot átvétele: a régi csomagtranzakciót az új szakaszokban újra ellenőrizzük.")
+        info("A többi sikeres lépés és a korábbi választások megmaradnak.")
+    show_plan(run.plan)
+    run.report()
+    if not yes("Jóváhagyod a mentett terv folytatását az aktuális forrással?", not (changed or run.migrated)):
+        return False
+    if changed or run.migrated:
+        record = safe_path(run.path / "state.json")
+        backup = run.path / ("state-before-" + uuid.uuid4().hex[:12] + ".json")
+        atomic(backup, record.read_bytes())
+        run.log(f"Állapot átvétele: {run.commit} → {commit}; mentés: {backup.name}")
+        run.commit = commit
+        run.migrated = False
+        run.save()
+    return True
 
 
 def main():
@@ -638,10 +1045,11 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--dry-run", action="store_true")
     modes.add_argument("--resume", action="store_true")
+    modes.add_argument("--retry-skipped", action="store_true")
     modes.add_argument("--new", action="store_true")
     args = parser.parse_args()
     commit = preflight()
-    info("\nKeiko Linux Lab | Quick Start 1.0\n")
+    info(f"\nKeiko Linux Lab | Quick Start {VERSION}\n")
     info("Friss, működő Arch/EndeavourOS alaptelepítéshez; internet és sudo szükséges.")
     info("Ellenőrizd a frissítési híreket: https://archlinux.org/news/ és a szabad helyet.")
     if args.dry_run:
@@ -658,17 +1066,37 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise Stop("Már fut egy Quick Start példány.") from None
-        old = None if args.new else recent_run(root)
-        if args.resume and old is None:
-            raise Stop("Nincs folytatható telepítés.")
-        if old is not None and (args.resume or yes("Félbehagyott telepítést találtam. Folytatod?", True)):
-            if old.commit != commit:
-                raise Stop("A repó commitja megváltozott. A régi terv helyett indíts új tervet: --new")
-            show_plan(old.plan)
-            info("Már elvégzett lépések: " + (", ".join(old.completed) or "nincs"))
-            if yes("Folytassuk a mentett tervet?", True):
-                old.execute()
+        old = None if args.new else recent_run(root, include_finished=True)
+        if args.resume or args.retry_skipped:
+            if old is None:
+                raise Stop("Nincs mentett telepítés.")
+            if args.resume and not old.remaining():
+                old.report()
+                info("Nincs függőben lévő lépés.")
+                return
+            if args.retry_skipped and old.remaining():
+                old.report()
+                raise Stop("Először fejezd be a függőben lévő lépéseket: --resume")
+            if args.retry_skipped and not old.retryable():
+                old.report()
+                info("Nincs újrapróbálható kihagyott vagy elhalasztott lépés.")
+                return
+            if accept_saved_run(old, commit):
+                old.execute(retry_only=args.retry_skipped)
             return
+        if old is not None and (old.remaining() or old.retryable()):
+            if old.remaining():
+                decision = choose("Félbehagyott telepítést találtam.", [
+                    ("resume", "Mentett terv folytatása"), ("new", "Új terv"), ("exit", "Kilépés")], "resume")
+            else:
+                decision = choose("A legutóbbi telepítésben kihagyott/elhalasztott lépések vannak.", [
+                    ("retry", "Csak a kihagyottak újrapróbálása"), ("new", "Új terv"), ("exit", "Kilépés")], "retry")
+            if decision == "exit":
+                return
+            if decision in {"resume", "retry"}:
+                if accept_saved_run(old, commit):
+                    old.execute(retry_only=decision == "retry")
+                return
         plan = design()
         show_plan(plan)
         if not yes("Jóváhagyod a telepítési tervet és elkezdjük?"):
