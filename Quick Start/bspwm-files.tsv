@@ -1,0 +1,24 @@
+# Reviewed source path under dotfiles/profile<TAB>destination under ~/.config
+bspwm/bspwmrc	bspwm/bspwmrc
+bspwm/checkupdates.sh	bspwm/checkupdates.sh
+bspwm/cpu_temp.sh	bspwm/cpu_temp.sh
+bspwm/cpufreq.sh	bspwm/cpufreq.sh
+bspwm/gpu_fan.sh	bspwm/gpu_fan.sh
+bspwm/gpu_temp.sh	bspwm/gpu_temp.sh
+bspwm/hardware_status.py	bspwm/hardware_status.py
+bspwm/local.conf.example	bspwm/local.conf.example
+bspwm/lock.sh	bspwm/lock.sh
+bspwm/mount.sh	bspwm/mount.sh
+bspwm/network-status.py	bspwm/network-status.py
+bspwm/session-start	bspwm/session-start
+bspwm/session.env.example	bspwm/session.env.example
+bspwm/session.sh	bspwm/session.sh
+bspwm/shutdown.sh	bspwm/shutdown.sh
+bspwm/volume-brightness.sh	bspwm/volume-brightness.sh
+bspwm/watershot.sh	bspwm/watershot.sh
+sxhkd/sxhkdrc	sxhkd/sxhkdrc
+polybar/config.ini	polybar/config.ini
+polybar/launch.sh	polybar/launch.sh
+picom/picom.conf	picom/picom.conf
+rofi/config.rasi	rofi/config.rasi
+rofi/themes/keiko-dark.rasi	rofi/themes/keiko-dark.rasi

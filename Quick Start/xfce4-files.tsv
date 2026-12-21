@@ -1,0 +1,12 @@
+# Reviewed source path under dotfiles/profile<TAB>destination under ~/.config
+conky/.conkyrc	conky/.conkyrc
+conky/abhet.sh	conky/abhet.sh
+conky/calendar-status.py	conky/calendar-status.py
+conky/conky-legacy.conf	conky/conky-legacy.conf
+conky/hardware_status.py	conky/hardware_status.py
+conky/media-status	conky/media-status
+conky/orarend.sh	conky/orarend.sh
+conky/start.sh	conky/start.sh
+conky/system-status.py	conky/system-status.py
+conky/weather.sh	conky/weather.sh
+fastfetch/config.jsonc	fastfetch/config.jsonc
