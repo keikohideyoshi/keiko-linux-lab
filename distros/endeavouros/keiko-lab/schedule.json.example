@@ -1,0 +1,16 @@
+{
+  "a_week_monday": "2026-01-05",
+  "weeks": {
+    "A": {
+      "1": [
+        "Példa: program 1",
+        "Példa: program 2"
+      ]
+    },
+    "B": {
+      "1": [
+        "Példa: program 3"
+      ]
+    }
+  }
+}

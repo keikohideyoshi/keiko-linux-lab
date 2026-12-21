@@ -1,0 +1,8 @@
+#!/usr/bin/env sh
+# Derived from https://github.com/vivien/i3blocks-contrib/tree/master/nm-vpn
+# NetworkManager-managed VPN/WireGuard connections only.
+command -v nmcli >/dev/null 2>&1 || exit 0
+types=$(LC_ALL=C nmcli -t -f TYPE connection show --active 2>/dev/null) || exit 0
+if printf '%s\n' "$types" | grep -Eq '^(vpn|wireguard|tun)$'; then
+    printf 'VPN\nVPN\n#9FEE62\n'
+fi

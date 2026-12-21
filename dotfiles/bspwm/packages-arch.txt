@@ -1,0 +1,26 @@
+# Curated Arch/EndeavourOS desktop baseline; not a system installer.
+# Install only in a test bspwm session and review existing packages first.
+bspwm
+sxhkd
+polybar
+picom
+rofi
+terminator
+thunar
+chromium
+flameshot
+dunst
+i3lock
+xss-lock
+python
+iproute2
+pacman-contrib
+brightnessctl
+playerctl
+libpulse
+xorg-setxkbmap
+xorg-xsetroot
+noto-fonts
+ttf-nerd-fonts-symbols
+# Optional wallpaper restore: nitrogen or feh
+# Audio service: PipeWire-Pulse or PulseAudio, whichever your system uses.

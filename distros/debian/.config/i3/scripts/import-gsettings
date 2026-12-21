@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Import existing non-empty GTK3 settings into the desktop interface schema.
+set -u
+config="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0/settings.ini"
+[[ -f "$config" ]] || exit 0
+command -v gsettings >/dev/null 2>&1 || exit 0
+schema=org.gnome.desktop.interface
+gsettings list-schemas 2>/dev/null | grep -Fxq "$schema" || exit 0
+for pair in 'gtk-theme-name:gtk-theme' 'gtk-icon-theme-name:icon-theme' 'gtk-cursor-theme-name:cursor-theme' 'gtk-font-name:font-name'; do
+    key="${pair%%:*}"; setting="${pair#*:}"
+    value=$(awk -F= -v key="$key" '
+        $1 ~ "^[[:space:]]*" key "[[:space:]]*$" {
+            sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]*\r?$/, ""); print; exit
+        }' "$config")
+    [[ -n "$value" ]] || continue
+    gsettings set "$schema" "$setting" "$value" 2>/dev/null || true
+done

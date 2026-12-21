@@ -1,0 +1,35 @@
+# Keiko Linux Lab - dark purple notification styling.
+[global]
+    monitor = 0
+    follow = mouse
+    width = 300
+    origin = bottom-right
+    offset = (24, 32)
+    notification_limit = 5
+    frame_width = 1
+    frame_color = "#807dfe"
+    padding = 10
+    horizontal_padding = 12
+    corner_radius = 7
+    font = Noto Sans 10
+    markup = full
+    format = "<b>%s</b>\n%b"
+    icon_position = left
+    max_icon_size = 32
+    history_length = 20
+
+[urgency_low]
+    background = "#28143c"
+    foreground = "#ffffff"
+    timeout = 5
+
+[urgency_normal]
+    background = "#28143c"
+    foreground = "#ffffff"
+    timeout = 8
+
+[urgency_critical]
+    background = "#28143c"
+    foreground = "#ffffff"
+    frame_color = "#ff7f7f"
+    timeout = 0

@@ -1,0 +1,45 @@
+# Local credentials and private session data
+.env
+.env.*
+!.env.example
+!.env.*.example
+weather.env
+.owm-key
+**/pulse/cookie
+**/dconf/user
+
+# Python runtime / development artifacts
+__pycache__/
+*.py[cod]
+.venv/
+
+# Machine-local i3 overrides
+**/i3/session.env
+**/i3/config.d/90-local.conf
+
+# Private local calendar data
+**/keiko-lab/schedule.json
+
+# Machine-local bspwm overrides
+**/bspwm/local.conf
+**/bspwm/session.env
+
+# Machine-local Hyprland overrides
+**/hypr/local.lua
+**/hypr/local.conf
+**/hypr/session.env
+**/hypr/wallpaper.jpg
+
+# Legacy OpenWeather CLI local config
+**/openweather/config
+
+# Machine-local NixOS hardware and identity configuration
+/distros/nixos/hardware-configuration.nix
+/distros/nixos/local.nix
+
+# Local package inventories and potentially sensitive system backups
+packages-????-??-??_??-??-??-*/
+system_backup_????-??-??_??-??-??_*.tar.gz
+
+# Legacy installer inventories (1.2 defaults to private XDG state outside Git)
+/installers/keiko-endeavouros/inventory/

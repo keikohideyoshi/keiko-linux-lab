@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+
+# Keiko Linux Lab: shared Linux hardware probe.
+exec python3 "$(dirname -- "$0")/./hardware_status.py" gpu "$@"

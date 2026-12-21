@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Manual screenshot-based locker with private temporary files.
+# Modified 2026-12-20: no predictable file path, no plaintext screenshot
+# left in a shared directory, and a solid-color fallback.
+set -u
+umask 077
+command -v i3lock >/dev/null 2>&1 || {
+    printf '%s\n' 'i3lock is required to lock the session.' >&2
+    exit 1
+}
+if ! command -v scrot >/dev/null 2>&1 || ! command -v magick >/dev/null 2>&1; then
+    exec i3lock --nofork -c 1a1a1a
+fi
+if ! tempdir=$(mktemp -d "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/keiko-i3lock.XXXXXXXX"); then
+    exec i3lock --nofork -c 1a1a1a
+fi
+trap 'rm -rf -- "$tempdir"' EXIT
+raw="$tempdir/screen.png"
+blurred="$tempdir/blurred.png"
+if scrot -z "$raw" && magick "$raw" -blur 5x4 "$blurred" && [[ -s "$blurred" ]]; then
+    rm -f -- "$raw"
+    # If image-based locking itself fails, immediately try a plain lock.
+    if ! i3lock --nofork -i "$blurred"; then i3lock --nofork -c 1a1a1a; fi
+else
+    rm -f -- "$raw" "$blurred"
+    i3lock --nofork -c 1a1a1a
+fi

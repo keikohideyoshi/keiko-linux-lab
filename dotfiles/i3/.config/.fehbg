@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Optional compatibility helper for users who invoke ~/.fehbg manually.
+# Configure KEIKO_WALLPAPERS in ~/.config/i3/session.env instead.
+set -u
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+KEIKO_WALLPAPERS=()
+[[ ! -f "$cfg/i3/session.env" ]] || source "$cfg/i3/session.env"
+command -v feh >/dev/null 2>&1 || exit 0
+images=()
+for image in "${KEIKO_WALLPAPERS[@]}"; do
+    [[ -f "$image" ]] && images+=("$image")
+done
+((${#images[@]})) || exit 0
+exec feh --no-fehbg --bg-fill "${images[@]}"

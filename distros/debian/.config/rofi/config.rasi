@@ -1,0 +1,7 @@
+/* Keiko Linux Lab - standalone dark launcher, no pywal cache required. */
+configuration {
+    font: "Noto Sans Regular 10";
+    show-icons: true;
+    drun-display-format: "{name}";
+}
+@theme "keiko-dark"

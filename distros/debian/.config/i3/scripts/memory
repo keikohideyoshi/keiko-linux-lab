@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Copyright (C) 2014 Julien Bonjean <julien@bonjean.info>
+
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# Modified 2026-12-20: use MemAvailable, correct i3blocks output fields.
+TYPE="${instance:-${BLOCK_INSTANCE:-mem}}"
+awk -v type="$TYPE" -v label="${LABEL:-  }" '
+/^MemTotal:/ { total=$2 }
+/^MemAvailable:/ { available=$2; have_available=1 }
+/^MemFree:/ { fallback+=$2 }
+/^Buffers:/ { fallback+=$2 }
+/^Cached:/ { fallback+=$2 }
+/^SwapTotal:/ { swap_total=$2 }
+/^SwapFree:/ { swap_free=$2 }
+END {
+    if(type=="swap"){ total=swap_total; free=swap_free }
+    else { free=have_available?available:fallback }
+    if(total<=0){print label "N/A"; print "N/A"; print "#999999"; exit}
+    pct=100*(total-free)/total
+    if(pct<0)pct=0; if(pct>100)pct=100
+    printf "%s%.0f%%\n%.0f%%\n",label,pct,pct
+    if(pct>90)print "#FF0000"
+    else if(pct>80)print "#FFAE00"
+    else if(pct>70)print "#FFF600"
+    else print "#999999"
+}' /proc/meminfo

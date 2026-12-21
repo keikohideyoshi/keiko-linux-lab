@@ -1,0 +1,10 @@
+# Historical optional candidates, NOT an automated install manifest.
+# Availability, provenance, dependencies and current alternatives need review.
+# Search official repositories first; never build these as root.
+arc-gtk-theme
+heroic-games-launcher
+onlyoffice-bin
+rtl88x2bu-dkms-git
+spotify
+spotube-bin
+ttf-ms-fonts

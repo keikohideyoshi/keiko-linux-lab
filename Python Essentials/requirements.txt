@@ -1,0 +1,20 @@
+# Combined direct requirements from the audited TF Linux sources.
+# Bounds preserve the applications' declared constraints; this is not a lockfile.
+PySide6>=6.7,<7
+pyqtgraph>=0.13,<0.15
+beautifulsoup4>=4.12,<5
+lxml>=5,<7
+openpyxl>=3.1,<4
+pandas>=2.0
+matplotlib>=3.8
+numpy>=1.26
+psutil
+Pillow
+tinycss2
+requests>=2.31
+plotly>=5.24,<7
+playwright>=1.49,<2
+odfpy==1.4.1
+# Also observed in the newer downloader's Windows Python source.
+certifi>=2025.1.31
+truststore>=0.10,<1

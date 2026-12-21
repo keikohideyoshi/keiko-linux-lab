@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+# Original OpenWeatherMap status script: Copyright (C) 2025 Johannes Kamprad.
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""OpenWeather status for i3blocks: bounded HTTPS, private atomic cache."""
+import argparse
+import getpass
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shlex
+import sys
+import tempfile
+import time
+from urllib.parse import urlencode
+from urllib.request import urlopen
+
+KEYS = ("OPENWEATHER_API_KEY", "OPENWEATHER_CITY_ID", "OPENWEATHER_UNITS")
+UNITS = {"metric": "°C", "imperial": "°F", "standard": "K"}
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home()/".config") / "openweather/config"
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home()/".cache") / "openweather/keiko-weather.json"
+API = "https://api.openweathermap.org/data/2.5/weather"
+TTL = 600
+
+
+def read_config(path):
+    """Parse simple KEY=value assignments; never execute a shell file."""
+    values = {}
+    if not path.is_file():
+        return values
+    for line in path.read_text().splitlines():
+        # shlex handles existing quoted values and comments without execution.
+        tokens = shlex.split(line, comments=True, posix=True)
+        if not tokens:
+            continue
+        if tokens[0] == "export":
+            tokens = tokens[1:]
+        if len(tokens) != 1 or "=" not in tokens[0]:
+            raise ValueError("Expected simple KEY=value assignments.")
+        key, value = tokens[0].split("=", 1)
+        if key in KEYS:
+            values[key] = value
+    return values
+
+
+def settings(args):
+    # The canonical weather.env is an optional fallback for city-ID users.
+    canonical = CONFIG.parent.parent / "keiko-installer/weather.env"
+    data = read_config(canonical)
+    data.update(read_config(CONFIG))
+    data.update({key: os.environ[key] for key in KEYS if os.environ.get(key)})
+    for key, value in zip(KEYS, (args.api_key, args.city_id, args.units)):
+        if value is not None:
+            data[key] = value
+    return data
+
+
+def validate(data):
+    key, city, units = (data.get(KEYS[0], ""), data.get(KEYS[1], ""), data.get(KEYS[2], "metric"))
+    if units == "kelvin":
+        units = "standard"
+    if not re.fullmatch(r"[A-Za-z0-9]+", key):
+        raise ValueError("Configure a valid API key.")
+    if not re.fullmatch(r"[0-9]+", city):
+        raise ValueError("Configure a numeric city ID.")
+    if units not in UNITS:
+        raise ValueError("Choose metric, imperial or standard (kelvin).")
+    return key, city, units
+
+
+def atomic(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd, temp = tempfile.mkstemp(prefix=".keiko-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+
+def valid_payload(value):
+    if not isinstance(value, dict) or str(value.get("cod")) != "200":
+        return False
+    main = value.get("main")
+    temp = main.get("temp") if isinstance(main, dict) else None
+    return isinstance(temp, (float, int)) and not isinstance(temp, bool) and math.isfinite(temp)
+
+
+def fetch(key, city, units):
+    # Never print exception URLs because the API key is part of the query.
+    url = API + "?" + urlencode({"appid": key, "id": city, "units": units})
+    with urlopen(url, timeout=12) as result:
+        payload = json.loads(result.read(65536))
+    if not valid_payload(payload):
+        raise ValueError("Invalid weather response.")
+    return payload
+
+
+def cached(city, units):
+    try:
+        record = json.loads(CACHE.read_text())
+        if (record.get("city") == city and record.get("units") == units
+                and valid_payload(record.get("payload"))):
+            age = time.time() - float(record["time"])
+            if math.isfinite(age) and age >= 0:
+                return record["payload"], age
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    return None, float("inf")
+
+
+def get_weather(key, city, units, force=False):
+    old, age = cached(city, units)
+    if not force and old is not None and age < TTL:
+        return old, False
+    try:
+        payload = fetch(key, city, units)
+    except (OSError, ValueError):
+        if old is not None:
+            return old, True
+        raise RuntimeError("Weather unavailable (request failed).") from None
+    try:
+        atomic(CACHE, json.dumps({"city": city, "units": units, "time": time.time(),
+                                 "payload": payload}))
+    except OSError:
+        # A cache write error need not discard genuinely fresh weather.
+        print("Weather cache could not be saved.", file=sys.stderr)
+    return payload, False
+
+
+def format_weather(payload, units, stale=False):
+    weather = payload.get("weather") or []
+    main = weather[0].get("main") if isinstance(weather, list) and weather and isinstance(weather[0], dict) else ""
+    icons = {"Clear":"☀", "Clouds":"☁", "Rain":"🌧", "Drizzle":"🌧",
+             "Snow":"❄", "Thunderstorm":"⛈", "Mist":"🌫", "Fog":"🌫"}
+    result = f"{icons.get(main if isinstance(main, str) else '', '🌤')} {payload['main']['temp']:.1f}{UNITS[units]}"
+    wind = payload.get("wind")
+    if isinstance(wind, dict):
+        speed = wind.get("speed")
+        if isinstance(speed, (int, float)) and math.isfinite(speed) and speed >= 0:
+            # OpenWeather imperial speeds are already miles per hour.
+            speed *= 1.609344 if units == "imperial" else 3.6
+            result += f", {speed:.1f} km/h"
+            deg = wind.get("deg")
+            if isinstance(deg, (int, float)) and math.isfinite(deg):
+                dirs = "N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW".split()
+                result += " " + dirs[int((deg % 360 + 11.25) / 22.5) % 16]
+    return result + (" (cached)" if stale else "")
+
+
+def setup():
+    key = getpass.getpass("OpenWeather API key: ").strip()
+    city = input("City ID: ").strip()
+    units = input("Units [metric]: ").strip() or "metric"
+    key, city, units = validate(dict(zip(KEYS, (key, city, units))))
+    # Confirm valid credentials before replacing existing configuration.
+    payload, stale = get_weather(key, city, units, force=True)
+    if stale:
+        raise RuntimeError("Setup could not verify the credentials.")
+    atomic(CONFIG, "\n".join(f"{k}={shlex.quote(v)}" for k,v in zip(KEYS,(key,city,units)))+"\n")
+    print("Private configuration saved:", CONFIG)
+    print(format_weather(payload, units))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-c", "--city-id")
+    parser.add_argument("-k", "--api-key", help="Use config/env instead to avoid shell history.")
+    parser.add_argument("-u", "--units", choices=[*UNITS, "kelvin"])
+    parser.add_argument("-f", "--force-refresh", action="store_true")
+    parser.add_argument("--setup", action="store_true")
+    parser.add_argument("--show-config", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        if args.setup:
+            setup()
+            return 0
+        data = settings(args)
+        if args.show_config:
+            print("Configuration:", CONFIG)
+            print("API key:", "[hidden]" if data.get(KEYS[0]) else "not configured")
+            print("City ID:", data.get(KEYS[1], "not configured"))
+            print("Units:", data.get(KEYS[2], "metric"))
+            return 0
+        key, city, units = validate(data)
+        payload, stale = get_weather(key, city, units, args.force_refresh)
+        print(format_weather(payload, units, stale))
+        return 0
+    except (ValueError, RuntimeError, EOFError) as error:
+        # Config parser and validation errors are our own fixed messages;
+        # never display raw parsing exceptions or user input.
+        print("Weather unavailable. Check the local configuration or connection.", file=sys.stderr)
+        return 1
+    except (OSError, KeyboardInterrupt):
+        print("Weather unavailable.", file=sys.stderr)
+        return 1
+
+if __name__ == "__main__":
+    sys.exit(main())

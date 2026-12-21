@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Copyright 2014 Pierre Mavro, Vivien Didelot, Andreas Guldstrand and Benjamin Chretien
+# Edited by Andreas Lindlbauer
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Keiko Linux Lab: shared Linux hardware probe.
+exec python3 "$(dirname -- "$0")/./hardware_status.py" cpu-block "$@"

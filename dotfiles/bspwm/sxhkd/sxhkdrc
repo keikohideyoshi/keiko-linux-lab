@@ -1,0 +1,87 @@
+# Keiko Linux Lab - bspwm keyboard shortcuts
+# Launchers
+super + Return
+    terminator
+
+super + d
+    rofi -show drun
+
+super + w
+    rofi -show window
+
+super + b
+    chromium
+
+super + t
+    thunar
+
+super + Escape
+    pkill -USR1 -u "$(id -u)" -x sxhkd
+
+# Session, locking and screenshots
+super + shift + e
+    ~/.config/bspwm/shutdown.sh
+
+super + alt + q
+    ~/.config/bspwm/shutdown.sh
+
+super + alt + r
+    bspc wm -r
+
+super + l
+    ~/.config/bspwm/lock.sh
+
+Print
+    flameshot gui
+
+super + Print
+    flameshot gui
+
+# Close politely; force-kill only with the separate Shift shortcut
+super + q
+    bspc node -c
+
+super + shift + q
+    bspc node -k
+
+super + space
+    bspc node -t '~floating'
+
+super + f
+    bspc node -t '~fullscreen'
+
+super + shift + space
+    bspc node -t '~pseudo_tiled'
+
+super + {Left,Down,Up,Right}
+    bspc node -f {west,south,north,east}
+
+super + shift + {Left,Down,Up,Right}
+    bspc node -s {west,south,north,east}
+
+# Use unique desktop names rather than position-dependent selectors
+super + {1-9,0}
+    bspc desktop -f '{1-9,10}'
+
+super + shift + {1-9,0}
+    bspc node -d '{1-9,10}' --follow
+
+super + alt + {Left,Down,Up,Right}
+    bspc node -z {left -20 0,bottom 0 20,top 0 -20,right 20 0}
+
+super + alt + shift + {Left,Down,Up,Right}
+    bspc node -z {right -20 0,top 0 20,bottom 0 -20,left 20 0}
+
+# Media keys
+XF86Audio{RaiseVolume,LowerVolume,Mute}
+    ~/.config/bspwm/volume-brightness.sh volume_{up,down,mute}
+
+XF86MonBrightness{Up,Down}
+    ~/.config/bspwm/volume-brightness.sh brightness_{up,down}
+
+XF86Audio{Play,Next,Prev}
+    playerctl {play-pause,next,previous}
+
+# Open the file manager rather than automatically mounting specific disks.
+super + m
+    thunar

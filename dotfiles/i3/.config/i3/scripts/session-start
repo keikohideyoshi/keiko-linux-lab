@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Keiko Linux Lab - start optional X11 session components once.
+set -u
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+KEIKO_COMPOSITOR=auto
+KEIKO_START_CONKY=1
+KEIKO_WALLPAPERS=()
+if [[ -f "$cfg/i3/session.env" ]]; then
+    # shellcheck source=/dev/null
+    source "$cfg/i3/session.env"
+fi
+
+running() {
+    command -v pgrep >/dev/null 2>&1 && pgrep -u "$UID" -x "$1" >/dev/null 2>&1
+}
+start_once() {
+    local name="$1"; shift
+    if command -v "$1" >/dev/null 2>&1 && ! running "$name"; then
+        "$@" >/dev/null 2>&1 &
+    fi
+}
+
+# Desktop autostart and notifications. No restart on i3 config reload.
+if command -v dex >/dev/null 2>&1; then
+    dex --autostart --environment i3 >/dev/null 2>&1 &
+fi
+start_once dunst dunst
+
+# Choose an available authentication agent, rather than one fixed distro path.
+if ! pgrep -u "$UID" -f 'polkit-gnome-authentication-agent-1|polkit-mate-authentication-agent-1|lxqt-policykit-agent|polkit-kde-authentication-agent-1' >/dev/null 2>&1; then
+    for agent in /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 \
+                 /usr/libexec/polkit-gnome-authentication-agent-1 \
+                 /usr/libexec/polkit-mate-authentication-agent-1 \
+                 /usr/lib/mate-polkit/polkit-mate-authentication-agent-1; do
+        if [[ -x "$agent" ]]; then "$agent" >/dev/null 2>&1 & break; fi
+    done
+fi
+
+# Avoid competing compositors. Prefer picom, with xcompmgr as a fallback.
+if ! running picom && ! running xcompmgr; then
+    case "$KEIKO_COMPOSITOR" in
+        auto)
+            if command -v picom >/dev/null 2>&1; then
+                start_once picom picom
+            else
+                start_once xcompmgr xcompmgr
+            fi ;;
+        picom) start_once picom picom ;;
+        xcompmgr) start_once xcompmgr xcompmgr ;;
+        none) ;;
+    esac
+fi
+
+# Keep the existing idle and DPMS timings if X11 supports them.
+if command -v xset >/dev/null 2>&1; then
+    xset s 480 dpms 600 600 600 >/dev/null 2>&1 || true
+fi
+
+# Official i3lock/xss-lock sleep-lock integration. Do not use the screenshot
+# helper for suspend locking; lock immediately using a solid background.
+if command -v xss-lock >/dev/null 2>&1 && command -v i3lock >/dev/null 2>&1; then
+    start_once xss-lock xss-lock --transfer-sleep-lock -- i3lock --nofork -c 1a1a1a
+fi
+
+# Only load wallpapers explicitly configured by the user. Leave existing
+# wallpaper and monitor layout untouched on machines without local settings.
+if command -v feh >/dev/null 2>&1 && ((${#KEIKO_WALLPAPERS[@]})); then
+    valid=()
+    for image in "${KEIKO_WALLPAPERS[@]}"; do
+        [[ -f "$image" ]] && valid+=("$image")
+    done
+    if ((${#valid[@]})); then feh --no-fehbg --bg-fill "${valid[@]}" >/dev/null 2>&1 & fi
+fi
+
+if [[ "$KEIKO_START_CONKY" == 1 && -f "$cfg/conky/conky.conf" ]]; then
+    if [[ -x "$cfg/conky/start.sh" ]]; then
+        start_once conky bash "$cfg/conky/start.sh"
+    else
+        start_once conky conky --config="$cfg/conky/conky.conf"
+    fi
+else
+    # A user without Conky can still update the local weather cache once.
+    if [[ -f "$cfg/weather.sh" ]]; then bash "$cfg/weather.sh" >/dev/null 2>&1 & fi
+fi

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Start optional components only once per user session.
+set -u
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+KEIKO_KEYBOARD_LAYOUT=""
+KEIKO_START_POLYBAR=1
+KEIKO_COMPOSITOR=auto
+KEIKO_RESTORE_NITROGEN=1
+KEIKO_WALLPAPERS=()
+[[ ! -f "$cfg/bspwm/session.env" ]] || source "$cfg/bspwm/session.env"
+
+running() { pgrep -u "$UID" -x "$1" >/dev/null 2>&1; }
+start_once() {
+    local name=$1; shift
+    if command -v "$1" >/dev/null 2>&1 && ! running "$name"; then
+        "$@" >/dev/null 2>&1 &
+    fi
+}
+start_once sxhkd sxhkd -c "$cfg/sxhkd/sxhkdrc"
+start_once dunst dunst
+if ! running picom && ! running xcompmgr; then
+    case "$KEIKO_COMPOSITOR" in
+        auto)
+            if command -v picom >/dev/null; then
+                start_once picom picom --config "$cfg/picom/picom.conf"
+            else
+                start_once xcompmgr xcompmgr
+            fi ;;
+        picom) start_once picom picom --config "$cfg/picom/picom.conf" ;;
+        xcompmgr) start_once xcompmgr xcompmgr ;;
+        none) ;;
+    esac
+fi
+if [[ -n "$KEIKO_KEYBOARD_LAYOUT" ]] && command -v setxkbmap >/dev/null; then
+    setxkbmap -layout "$KEIKO_KEYBOARD_LAYOUT" || true
+fi
+if command -v xsetroot >/dev/null; then
+    xsetroot -cursor_name left_ptr || true
+fi
+if ((${#KEIKO_WALLPAPERS[@]})) && command -v feh >/dev/null; then
+    valid=()
+    for path in "${KEIKO_WALLPAPERS[@]}"; do [[ ! -f "$path" ]] || valid+=("$path"); done
+    if ((${#valid[@]})); then feh --no-fehbg --bg-fill "${valid[@]}" || true; fi
+elif [[ "$KEIKO_RESTORE_NITROGEN" == 1 && -r "$cfg/nitrogen/bg-saved.cfg" ]] && command -v nitrogen >/dev/null; then
+    nitrogen --restore || true
+fi
+if command -v xss-lock >/dev/null && command -v i3lock >/dev/null; then
+    start_once xss-lock xss-lock --transfer-sleep-lock -- i3lock --nofork -c 1a1a1a
+fi
+if [[ "$KEIKO_START_POLYBAR" == 1 ]] && ! running polybar && [[ -x "$cfg/polybar/launch.sh" ]]; then
+    "$cfg/polybar/launch.sh" >/dev/null 2>&1 &
+fi

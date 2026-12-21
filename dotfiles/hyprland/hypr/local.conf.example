@@ -1,0 +1,5 @@
+# Legacy Hyprlang local override (0.54).
+input {
+    kb_layout = hu
+}
+# monitor = DP-1,preferred,0x0,1

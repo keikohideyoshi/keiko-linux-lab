@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Copyright (C) 2016 James Murphy
+# Licensed under the GPL version 2 only
+# Keiko Linux Lab: shared Linux hardware probe.
+exec python3 "$(dirname -- "$0")/./hardware_status.py" battery "$@"

@@ -1,0 +1,4 @@
+# Historical 1.1 entries; never automatically installed or enabled.
+cisco-secure-client
+madbfs-bin
+vmware-horizon-client

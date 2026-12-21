@@ -1,0 +1,2 @@
+/* Legacy theme entry point; canonical dark theme is shared by the menus. */
+@import "themes/keiko-dark.rasi"

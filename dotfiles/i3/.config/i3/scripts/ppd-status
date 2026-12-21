@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+command -v powerprofilesctl >/dev/null 2>&1 || exit 0
+profile=$(powerprofilesctl get 2>/dev/null) || exit 0
+case "$profile" in
+    performance) printf 'Performance\n' ;;
+    balanced) printf 'Balanced\n' ;;
+    power-saver) printf 'Power saver\n' ;;
+esac

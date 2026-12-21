@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Copyright (C) 2025 Johannes Kamprad
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+command -v i3-msg >/dev/null || exit 1
+command -v jq >/dev/null || exit 1
+workspaces=$(i3-msg -t get_workspaces)
+number=$(jq -er 'if type == "array" then ([.[].num] as $used | [range(1;21) | select(. as $n | $used | index($n) | not)] | first // empty) else empty end' <<< "$workspaces") || exit 0
+[[ "$number" =~ ^([1-9]|1[0-9]|20)$ ]] || exit 0
+exec i3-msg workspace number "$number"

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Copyright (C) 2025 Johannes Kamprad
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -u
+command -v powerprofilesctl >/dev/null 2>&1 || exit 0
+command -v rofi >/dev/null 2>&1 || exit 0
+current=$(powerprofilesctl get 2>/dev/null) || exit 0
+available=$(powerprofilesctl list 2>/dev/null) || exit 0
+options=()
+for profile in performance balanced power-saver; do
+    if grep -Eq "^[[:space:]*]*${profile}:" <<< "$available"; then
+        options+=("$profile")
+    fi
+done
+(("${#options[@]}" > 0)) || exit 0
+theme="${XDG_CONFIG_HOME:-$HOME/.config}/rofi/themes/keiko-dark.rasi"
+args=(-dmenu -i -p "Power profile ($current)")
+[[ ! -f "$theme" ]] || args+=(-theme "$theme")
+chosen=$(printf '%s\n' "${options[@]}" | rofi "${args[@]}") || exit 0
+for profile in "${options[@]}"; do
+    if [[ "$chosen" == "$profile" ]]; then
+        if powerprofilesctl set "$profile"; then
+            if command -v notify-send >/dev/null 2>&1; then
+                notify-send "Power profile" "$profile"
+            fi
+        fi
+        exit
+    fi
+done

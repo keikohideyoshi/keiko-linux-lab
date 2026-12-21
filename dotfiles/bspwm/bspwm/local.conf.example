@@ -1,0 +1,5 @@
+# Copy to local.conf and adapt; sourced as trusted Bash.
+# Optional example: configure per-monitor padding or floating rules.
+# bspc config -m focused top_padding 0
+# Add one-time rules only during fresh startup to avoid duplicates.
+# [[ "${1:-manual}" != 0 ]] || bspc rule -a Pavucontrol state=floating

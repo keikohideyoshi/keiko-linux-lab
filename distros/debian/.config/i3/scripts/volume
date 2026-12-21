@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Volume status and click actions for PipeWire-Pulse or PulseAudio.
+# Modified 2026-12-20: locale-independent querying and safe volume bounds.
+set -u
+export LC_ALL=C
+sink=@DEFAULT_SINK@
+step="${1:-5}"; step="${step%%%}"
+[[ "$step" =~ ^[0-9]{1,3}$ ]] || step=5
+step=$((10#$step)); ((step>=1 && step<=100)) || step=5
+get_volume() {
+    pactl get-sink-volume "$sink" 2>/dev/null | awk 'match($0, /[0-9]+%/) {print substr($0,RSTART,RLENGTH-1); exit}'
+}
+if ! command -v pactl >/dev/null 2>&1; then printf '%s\n' 'No audio'; exit 0; fi
+vol=$(get_volume)
+[[ "$vol" =~ ^[0-9]+$ ]] || { printf '%s\n' 'No audio'; exit 0; }
+click="${button:-${BLOCK_BUTTON:-}}"
+case "$click" in
+    3) pactl set-sink-mute "$sink" toggle >/dev/null 2>&1 || true ;;
+    4|5)
+        if [[ "$click" == 4 ]]; then
+            target=$((vol+step)); ((target<=100)) || target=100
+            # Do not lower existing amplified audio when scrolling up.
+            ((vol<100)) && pactl set-sink-volume "$sink" "$target%" >/dev/null 2>&1 || true
+        else
+            target=$((vol-step)); ((target>=0)) || target=0
+            pactl set-sink-volume "$sink" "$target%" >/dev/null 2>&1 || true
+        fi ;;
+esac
+vol=$(get_volume)
+[[ "$vol" =~ ^[0-9]+$ ]] || { printf '%s\n' 'No audio'; exit 0; }
+mute=$(pactl get-sink-mute "$sink" 2>/dev/null | awk '{print $NF; exit}')
+icon=''
+if [[ "$mute" == yes ]] || ((vol==0)); then icon=''
+elif ((vol<=50)); then icon=''; fi
+printf '%s %s%%\n' "$icon" "$vol"

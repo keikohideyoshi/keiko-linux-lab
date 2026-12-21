@@ -1,0 +1,121 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 32,
+  "spacing": 6,
+  "modules-left": [
+    "hyprland/workspaces"
+  ],
+  "modules-center": [
+    "clock"
+  ],
+  "modules-right": [
+    "cpu",
+    "memory",
+    "custom/cputemp",
+    "custom/gputemp",
+    "custom/packages",
+    "network",
+    "pulseaudio",
+    "tray",
+    "custom/power"
+  ],
+  "hyprland/workspaces": {
+    "disable-scroll": true,
+    "all-outputs": false,
+    "on-click": "activate",
+    "format": "{name}"
+  },
+  "clock": {
+    "format": "{:%H:%M}",
+    "format-alt": "{:%Y-%m-%d %H:%M:%S}",
+    "tooltip-format": "{:%A, %d %B %Y}"
+  },
+  "cpu": {
+    "interval": 3,
+    "format": "CPU {usage}%"
+  },
+  "memory": {
+    "interval": 5,
+    "format": "RAM {}%"
+  },
+  "network": {
+    "interval": 5,
+    "format-wifi": "Wi-Fi {signalStrength}%",
+    "format-ethernet": "LAN",
+    "format-disconnected": "Offline",
+    "tooltip-format": "{ifname}: ↓ {bandwidthDownBytes}, ↑ {bandwidthUpBytes}"
+  },
+  "pulseaudio": {
+    "format": "VOL {volume}%",
+    "format-muted": "Muted",
+    "max-volume": 100,
+    "on-click": "pavucontrol"
+  },
+  "tray": {
+    "spacing": 8
+  },
+  "battery": {
+    "interval": 20,
+    "format": "BAT {capacity}%",
+    "format-charging": "BAT +{capacity}%",
+    "states": {
+      "warning": 30,
+      "critical": 15
+    }
+  },
+  "backlight": {
+    "format": "Light {percent}%"
+  },
+  "custom/power": {
+    "format": "⏻",
+    "tooltip": false,
+    "on-click": "bash \"$HOME/.config/hypr/scripts/shutdown.sh\""
+  },
+  "custom/packages": {
+    "format": "Updates {}",
+    "exec": "bash \"$HOME/.config/hypr/scripts/checkupdates.sh\"",
+    "interval": 3600,
+    "tooltip": false
+  },
+  "custom/cputemp": {
+    "format": "CPU {}",
+    "exec": "bash \"$HOME/.config/hypr/scripts/cpu_temp.sh\"",
+    "interval": 15,
+    "tooltip": false
+  },
+  "custom/gputemp": {
+    "format": "GPU {}",
+    "exec": "bash \"$HOME/.config/hypr/scripts/gpu_temp.sh\"",
+    "interval": 30,
+    "tooltip": false
+  },
+  "custom/cpufreq": {
+    "format": "CPU {}",
+    "exec": "bash \"$HOME/.config/hypr/scripts/cpufreq.sh\"",
+    "interval": 15,
+    "tooltip": false
+  },
+  "custom/gpufan": {
+    "format": "Fan {}",
+    "exec": "bash \"$HOME/.config/hypr/scripts/gpu_fan.sh\"",
+    "interval": 30,
+    "tooltip": false
+  },
+  "custom/session": {
+    "format": "Up {}",
+    "exec": "bash \"$HOME/.config/hypr/scripts/session.sh\"",
+    "interval": 60,
+    "tooltip": false
+  },
+  "custom/chatgpt": {
+    "format": "ChatGPT",
+    "on-click": "bash \"$HOME/.config/hypr/scripts/chatgpt.sh\"",
+    "tooltip": false
+  },
+  "custom/facebook": {
+    "format": "Facebook",
+    "on-click": "bash \"$HOME/.config/hypr/scripts/facebook.sh\"",
+    "tooltip": false
+  }
+}

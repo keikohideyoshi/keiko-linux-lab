@@ -1,0 +1,31 @@
+Keiko Linux Lab — active i3 keybindings
+=====================================
+Mod = Super (Windows key)
+
+Mod+Return          Open XFCE Terminal
+Mod+q               Close focused window
+Mod+d               Rofi applications
+Mod+w               Rofi window switcher
+Mod+t               Thunar file manager
+Mod+b               Firefox ESR browser
+Mod+Shift+e         Power menu (confirmation for session-changing actions)
+Mod+l               Lock screen
+Mod+Shift+c         Reload i3 configuration
+Mod+Shift+r         Restart i3
+Print               Flameshot screenshot
+Mod+F1              Search shortcut reference
+Mod+Shift+n         First unused numbered workspace (1–20)
+
+Mod+Arrow           Focus in direction
+Mod+Shift+Arrow     Move focused container
+Mod+h / Mod+v       Horizontal / vertical split
+Mod+f               Toggle fullscreen
+Mod+s / g / e       Stacking / tabbed / split toggle
+Mod+Shift+Space     Toggle floating
+Mod+Space           Switch focus between floating and tiling
+Mod+1…0             Workspaces 1…10
+Mod+Shift+1…0       Move container to workspace 1…10
+
+Media keys          Volume, brightness and playerctl controls
+
+Clock (left click)   Optional YAD calendar

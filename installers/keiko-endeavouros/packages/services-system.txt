@@ -1,0 +1,15 @@
+# Historical 1.1 entries; never automatically installed or enabled.
+avahi-daemon.service
+firewalld.service
+getty@.service
+lightdm.service
+NetworkManager-dispatcher.service
+NetworkManager-wait-online.service
+NetworkManager.service
+power-profiles-daemon.service
+systemd-timesyncd.service
+vpnagentd.service
+avahi-daemon.socket
+systemd-userdbd.socket
+remote-fs.target
+fstrim.timer

@@ -1,0 +1,32 @@
+# Suggested dependencies for a separate Hyprland test session.
+# Current profile uses Hyprland 0.55+ (reviewed against 0.57).
+hyprland
+waybar
+hyprpaper
+hypridle
+hyprlock
+hyprshutdown
+hyprpolkitagent
+xdg-desktop-portal-hyprland
+xdg-desktop-portal-gtk
+alacritty
+firefox
+thunar
+rofi
+mako
+grim
+slurp
+wl-clipboard
+xdg-user-dirs
+xdg-utils
+libnotify
+libpulse
+pavucontrol
+brightnessctl
+playerctl
+pacman-contrib
+python
+iproute2
+noto-fonts
+ttf-nerd-fonts-symbols
+# Keep the already-installed audio service (PipeWire-Pulse or PulseAudio).

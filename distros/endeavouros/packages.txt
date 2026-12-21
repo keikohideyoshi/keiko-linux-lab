@@ -1,0 +1,47 @@
+# EndeavourOS/Arch x86_64, existing graphical X11 system.
+# Review manually. One official-repository package per line.
+# Do not install this list blindly or change a working audio stack.
+i3-wm
+i3lock
+i3blocks
+xss-lock
+rofi
+xfce4-terminal
+thunar
+chromium
+dunst
+dex
+polkit-gnome
+picom
+conky
+python
+perl
+sysstat
+iproute2
+procps-ng
+xorg-xset
+xorg-xrandr
+noto-fonts
+ttf-nerd-fonts-symbols
+curl
+jq
+libpulse
+libnotify
+playerctl
+brightnessctl
+pavucontrol
+flameshot
+feh
+yad
+fastfetch
+scrot
+imagemagick
+git
+bash-completion
+pacman-contrib
+fakeroot
+# Optional according to your existing system:
+# networkmanager
+# power-profiles-daemon
+# pipewire-pulse (do not change a working audio stack blindly)
+# gsettings-desktop-schemas

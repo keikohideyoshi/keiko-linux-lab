@@ -1,0 +1,53 @@
+/* Keiko Linux Lab - Waybar dark purple profile */
+* {
+    font-family: "Noto Sans", "Symbols Nerd Font", sans-serif;
+    font-size: 13px;
+    min-height: 0;
+    border: none;
+    border-radius: 0;
+}
+window#waybar {
+    background-color: #1a1a1a;
+    color: #f3f4f5;
+    border-bottom: 2px solid #807dfe;
+}
+#workspaces button {
+    background: transparent;
+    color: #a0a5b0;
+    padding: 0 9px;
+    border-radius: 4px;
+    margin: 3px 1px;
+}
+#workspaces button.active {
+    background-color: #807dfe;
+    color: #16151f;
+}
+#workspaces button.urgent {
+    background-color: #e53935;
+    color: #ffffff;
+}
+#workspaces button:hover {
+    background-color: #33314f;
+    color: #f3f4f5;
+}
+#clock {
+    font-weight: bold;
+    color: #f3f4f5;
+    padding: 0 14px;
+}
+#cpu, #memory, #network, #pulseaudio, #tray, #battery, #backlight,
+#custom-cputemp, #custom-gputemp, #custom-packages, #custom-cpufreq,
+#custom-gpufan, #custom-session, #custom-chatgpt, #custom-facebook,
+#custom-power {
+    background-color: #252531;
+    border-radius: 4px;
+    margin: 3px 0;
+    padding: 0 7px;
+}
+#network.disconnected, #pulseaudio.muted { color: #a0a5b0; }
+#battery.charging { color: #9fee62; }
+#battery.warning:not(.charging) { color: #ffe082; }
+#battery.critical:not(.charging) { color: #ff6b6b; }
+#custom-power { color: #ff6b6b; padding: 0 10px; }
+tooltip { background-color: #252531; color: #f3f4f5; border: 1px solid #807dfe; border-radius: 6px; }
+tooltip label { color: #f3f4f5; }

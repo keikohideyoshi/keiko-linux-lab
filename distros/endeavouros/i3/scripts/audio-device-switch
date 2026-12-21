@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Adapted from https://gist.github.com/kbravh/1117a974f89cc53664e55823a55ac320
+# Use one pactl interface for PulseAudio and PipeWire-Pulse.
+set -euo pipefail
+export LC_ALL=C
+command -v pactl >/dev/null || exit 1
+current=$(pactl get-default-sink)
+output=$(pactl list short sinks)
+mapfile -t sinks < <(awk 'NF >= 2 {print $2}' <<< "$output")
+(("${#sinks[@]}" > 0)) || exit 0
+next="${sinks[0]}"
+for index in "${!sinks[@]}"; do
+    if [[ "${sinks[index]}" == "$current" ]]; then
+        next="${sinks[(index+1)%${#sinks[@]}]}"
+        break
+    fi
+done
+[[ "$next" != "$current" ]] || exit 0
+pactl set-default-sink "$next"
+# Move only streams previously playing on the old default, not streams the
+# user intentionally routed to other devices. Read old sink ID from snapshot.
+old_id=$(awk -v name="$current" '$2 == name {print $1; exit}' <<< "$output")
+if [[ "$old_id" =~ ^[0-9]+$ ]] && inputs=$(pactl list short sink-inputs); then
+    while read -r id target _; do
+        if [[ "$id" =~ ^[0-9]+$ && "$target" == "$old_id" ]]; then
+            pactl move-sink-input "$id" "$next" || true
+        fi
+    done <<< "$inputs"
+fi
+if command -v notify-send >/dev/null; then notify-send "Audio output" "$next" || true; fi
+if command -v pkill >/dev/null; then pkill -RTMIN+10 -u "$UID" -x i3blocks || true; fi

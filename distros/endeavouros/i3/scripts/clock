@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Optional YAD calendar on left click (i3blocks 1.4 compatible).
+if [[ "${BLOCK_BUTTON:-}" == 1 ]] && command -v yad >/dev/null 2>&1; then
+    if ! pgrep -u "$UID" -f '^yad --calendar --title=i3-calendar( |$)' >/dev/null 2>&1; then
+        yad --calendar --title=i3-calendar --no-buttons --undecorated --close-on-unfocus </dev/null >/dev/null 2>&1 &
+    fi
+fi
+printf '  %s\n' "$(date '+%Y-%m-%d  %H:%M:%S')"

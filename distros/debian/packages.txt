@@ -1,0 +1,43 @@
+# Debian 13 (Trixie), existing graphical X11 installation.
+# Review manually. One package per line; nothing auto-installed.
+i3-wm
+i3lock
+i3blocks
+xss-lock
+rofi
+xfce4-terminal
+thunar
+firefox-esr
+dunst
+dex
+mate-polkit
+picom
+conky-all
+python3
+perl
+sysstat
+iproute2
+procps
+x11-xserver-utils
+fonts-noto-core
+fonts-font-awesome
+curl
+jq
+pulseaudio-utils
+libnotify-bin
+playerctl
+brightnessctl
+pavucontrol
+flameshot
+feh
+yad
+fastfetch
+scrot
+imagemagick
+git
+bash-completion
+# Optional, depending on your existing system and desired features:
+# network-manager
+# power-profiles-daemon
+# pipewire-pulse (do not replace your working audio stack blindly)
+# gsettings-desktop-schemas

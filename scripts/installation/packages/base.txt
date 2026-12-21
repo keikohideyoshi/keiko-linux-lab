@@ -1,0 +1,14 @@
+# General utilities, independent of desktop/hardware.
+7zip
+bash-completion
+curl
+fastfetch
+git
+inxi
+jq
+nano
+pacman-contrib
+plocate
+unrar
+unzip
+zip

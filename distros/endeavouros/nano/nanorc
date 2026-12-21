@@ -1,0 +1,2 @@
+# Syntax highlighting supplied by the distribution's nano package.
+include /usr/share/nano/*.nanorc

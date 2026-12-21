@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+# Copyright (C) 2015 James Murphy
+# Licensed under the terms of the GNU GPL v2 only.
+"""Persistent i3blocks bandwidth monitor; reconnects automatically."""
+import argparse
+from html import escape
+import math
+import os
+import sys
+sys.dont_write_bytecode = True
+from hardware_status import interfaces, sample_network
+
+UNITS = {prefix + suffix: (1024 ** power / (8 if suffix == "b" else 1))
+         for power, prefix in enumerate("KMGT", 1) for suffix in ("B", "b")}
+ALIASES = {prefix + suffix: prefix + short for prefix in "KMGT"
+           for suffix, short in (("bit","b"),("bits","b"),("Byte","B"),("Bytes","B"))}
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-i", default=os.environ.get("IFACE") or os.environ.get("BLOCK_INSTANCE", ""))
+    parser.add_argument("-t", type=float, default=os.environ.get("DT", "3"))
+    parser.add_argument("-u", default=os.environ.get("UNIT", "MB"))
+    parser.add_argument("-l", action="store_true", help="List detected interfaces")
+    args = parser.parse_args()
+    if args.l:
+        print(*sorted(interfaces()), sep="\n")
+        return
+    unit = ALIASES.get(args.u, args.u)
+    if unit not in UNITS or not math.isfinite(args.t) or not 0.1 <= args.t <= 300:
+        parser.error("Use a supported unit (KB, MB, GB, TB or Kb, Mb, Gb, Tb) and a 0.1–300 s interval.")
+    label = escape(os.environ.get("LABEL", "⇄ "))
+    try:
+        while True:
+            iface, rates = sample_network(args.i, args.t)
+            if iface is None:
+                line = label + "Offline"
+            elif rates is None:
+                line = label + "—/—"
+            else:
+                rx, tx = (value / UNITS[unit] for value in rates)
+                line = f"{label}{rx:.1f}/{tx:.1f} {unit}/s"
+            print(line, flush=True)
+    except (BrokenPipeError, KeyboardInterrupt):
+        return
+
+if __name__ == "__main__":
+    main()

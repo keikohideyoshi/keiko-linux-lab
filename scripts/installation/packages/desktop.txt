@@ -1,0 +1,25 @@
+# Optional X11/i3 desktop utilities. Does not enable a login manager.
+dmenu
+dunst
+featherpad
+flameshot
+galculator
+i3-wm
+i3blocks
+i3lock
+i3status
+kitty
+lxappearance
+nitrogen
+noto-fonts
+papirus-icon-theme
+picom
+polybar
+rofi
+thunar
+thunar-volman
+ttf-font-awesome
+ttf-nerd-fonts-symbols
+udisks2
+xfce4-terminal
+xss-lock

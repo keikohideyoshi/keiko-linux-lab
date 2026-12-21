@@ -1,0 +1,13 @@
+# Optional daily-use applications, including Hungarian office dictionaries.
+chromium
+firefox
+flatpak
+gvfs
+hunspell-hu
+hyphen-hu
+libreoffice-fresh
+libreoffice-fresh-hu
+qbittorrent
+ristretto
+strawberry
+vlc

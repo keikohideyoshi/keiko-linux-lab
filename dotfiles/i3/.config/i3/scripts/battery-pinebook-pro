@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Original Pinebook Pro script: Gerhard S., 05012020.
+# The shared battery helper now detects kernel power_supply devices.
+exec "$(dirname -- "$0")/battery" "$@"

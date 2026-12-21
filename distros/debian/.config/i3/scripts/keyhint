@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Display the profile's shortcut sheet; never execute selected text.
+set -u
+sheet="$(dirname -- "$0")/../keybindings"
+[[ -r "$sheet" ]] || exit 1
+if command -v rofi >/dev/null; then
+    cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+    args=(-dmenu -i -no-custom -p "Keiko i3 shortcuts")
+    theme="$cfg/rofi/themes/keiko-dark.rasi"
+    [[ ! -f "$theme" ]] || args+=(-theme "$theme")
+    rofi "${args[@]}" < "$sheet" >/dev/null || true
+else
+    cat "$sheet"
+fi

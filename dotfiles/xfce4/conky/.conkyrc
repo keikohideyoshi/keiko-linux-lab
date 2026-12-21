@@ -1,0 +1,70 @@
+conky.config = {
+    -- Keiko Linux Lab - XFCE desktop widget (X11).
+    alignment = 'top_right',
+    gap_x = 28,
+    gap_y = 48,
+    own_window = true,
+    own_window_type = 'normal',
+    own_window_class = 'KeikoConky',
+    own_window_hints = 'undecorated,below,sticky,skip_taskbar,skip_pager',
+    own_window_color = '#E61A1A1A',
+    double_buffer = true,
+    update_interval = 2.0,
+    text_buffer_size = 4096,
+    cpu_avg_samples = 2,
+    no_buffers = true,
+    use_xft = true,
+    font = 'Noto Sans:size=10',
+    draw_shades = false,
+    draw_outline = false,
+    draw_borders = false,
+    border_inner_margin = 12,
+    minimum_width = 330,
+    maximum_width = 360,
+    default_color = '#F3F4F5',
+    color1 = '#B2AFFF',
+    color2 = '#9FEE62',
+    color3 = '#FF6B6B',
+    color4 = '#A0A5B0',
+    top_name_width = 20,
+};
+conky.text = [[
+${alignc}${font Noto Sans:bold:size=13}${color1}Keiko Linux Lab${font}${color}
+${alignc}${texeci 3600 python3 ~/.config/conky/system-status.py distro}
+${alignc}${sysname} ${kernel}
+${color1}${hr 2}${color}
+
+${color4}Üzemidő:${color} ${alignr}$uptime
+${color4}CPU:${color} ${alignr}${texeci 3600 python3 ~/.config/conky/system-status.py cpu-model}
+${color4}CPU terhelés:${color} ${alignr}${cpu cpu0}%
+${color1}${cpubar cpu0 6,310}${color}
+${color4}CPU frekvencia:${color} ${alignr}${texeci 15 python3 ~/.config/conky/hardware_status.py frequency}
+${color4}CPU hőmérséklet:${color} ${alignr}${texeci 15 python3 ~/.config/conky/hardware_status.py cpu}
+${color4}GPU hőmérséklet:${color} ${alignr}${texeci 30 python3 ~/.config/conky/hardware_status.py gpu}
+${color4}GPU ventilátor:${color} ${alignr}${texeci 30 python3 ~/.config/conky/hardware_status.py fan}
+
+${color1}MEMÓRIA ÉS TÁROLÁS ${hr 1}${color}
+${color4}RAM:${color} ${alignr}$mem / $memmax ($memperc%)
+${color1}${membar 6,310}${color}
+${color4}SWAP:${color} ${alignr}$swap / $swapmax
+${color4}Rendszer (/):${color} ${alignr}${fs_used /} / ${fs_size /}
+${color1}${fs_bar 6,310 /}${color}
+
+${color1}AKTÍV FOLYAMATOK ${hr 1}${color}
+${color4}Folyamat${alignr}CPU%${color}
+${top name 1}${alignr}${top cpu 1}
+${top name 2}${alignr}${top cpu 2}
+${top name 3}${alignr}${top cpu 3}
+
+${color1}HÁLÓZAT ${hr 1}${color}
+${texeci 15 python3 ~/.config/conky/hardware_status.py network}
+
+${color1}FRISSÍTÉSEK ${hr 1}${color}
+${texeci 3600 python3 ~/.config/conky/system-status.py updates}
+
+${color1}MÉDIA ${hr 1}${color}
+${texeci 10 bash ~/.config/conky/media-status}
+
+${color1}IDŐJÁRÁS ${hr 1}${color}
+${texeci 1800 python3 ~/.config/conky/hardware_status.py weather}
+]];

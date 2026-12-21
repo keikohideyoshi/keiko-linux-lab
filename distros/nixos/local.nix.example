@@ -1,0 +1,66 @@
+# Copy to local.nix only on the intended NixOS machine and review every option.
+# local.nix and hardware-configuration.nix are ignored by this repository.
+{ config, lib, pkgs, ... }:
+
+let
+  username = "your-user";
+in
+{
+  assertions = [
+    {
+      assertion = username != "your-user";
+      message = "Set the real existing or intended username in local.nix.";
+    }
+  ];
+
+  networking.hostName = "nixos";
+  users.users.${username} = {
+    isNormalUser = true;
+    extraGroups = [ "networkmanager" "wheel" ]
+      ++ lib.optional config.virtualisation.virtualbox.host.enable "vboxusers";
+  };
+  # Set a password privately with the normal NixOS installation workflow.
+  # Never enter a plaintext password or its hash in a public repo.
+
+  # Preserve the value generated when THIS machine was installed.
+  # 25.11 is the original working profile's stateVersion.
+  # For a fresh 26.11 install, keep the generated value instead.
+  system.stateVersion = "25.11";
+
+  # Original bootloader: UEFI systemd-boot.
+  # If your existing machine uses GRUB, BIOS or another boot method,
+  # REPLACE this block with the existing working boot configuration.
+  boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;
+
+  # Prefer the release's default kernel, especially with external modules.
+  # Opt in to the newest kernel only if it is compatible with your hardware:
+  # boot.kernelPackages = pkgs.linuxPackages_latest;
+
+  # Optional non-free archive tool, as in the original profile:
+  # nixpkgs.config.allowUnfree = true;
+  # environment.systemPackages = with pkgs; [ unrar ];
+
+  # Optional VirtualBox host support (x86_64, compatible kernel required).
+  # Enable the module rather than adding the virtualbox package manually.
+  # virtualisation.virtualbox.host.enable = true;
+  # Review the module's license requirements and avoid using two competing
+  # hypervisors at the same time. The user group above is added only if enabled.
+
+  # Optional extra storage: use a verified UUID from your own machine.
+  # fileSystems."/mnt/data" = {
+  #   device = "/dev/disk/by-uuid/REPLACE-WITH-VERIFIED-UUID";
+  #   fsType = "ext4";
+  #   options = [ "nosuid" "nodev" "nofail" ];
+  # };
+
+  # Optional GC policy. Review older generations and backups first.
+  # nix.gc = {
+  #   automatic = true;
+  #   dates = "weekly";
+  #   options = "--delete-older-than 30d";
+  # };
+
+  # Optional SSH server: leave disabled unless explicitly needed.
+  # services.openssh.enable = true;
+}

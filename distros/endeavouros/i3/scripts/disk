@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Copyright (C) 2014 Julien Bonjean <julien@bonjean.info>
+
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# Explicit failure state; do not report an inaccessible path as a real value.
+dir="${DIR:-${instance:-${BLOCK_INSTANCE:-$HOME}}}"
+low="${ALERT_LOW:-10}"
+[[ "$low" =~ ^[0-9]+$ ]] || low=10
+flags=(-h -P -l)
+if [[ "${1:-}" == "-n" || "${2:-}" == "-n" ]]; then flags=(-h -P); fi
+label="${LABEL:-}"
+if ! result=$(LC_ALL=C df "${flags[@]}" -- "$dir" 2>/dev/null); then
+    printf '%sN/A\nN/A\n#999999\n' "$label"
+    exit 0
+fi
+awk -v label="$label" -v low="$low" '
+NR==2 && $5 ~ /^[0-9]+%$/ {
+    print label $4; print $4
+    use=$5; sub(/%$/, "", use)
+    print (100-use<low ? "#FF0000" : "#999999")
+    found=1
+}
+END { if(!found){ print label "N/A"; print "N/A"; print "#999999" } }' <<<"$result"

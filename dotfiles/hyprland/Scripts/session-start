@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Initial Hyprland session startup; no X11 commands or global process kills.
+set -u
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+KEIKO_START_WAYBAR=1
+KEIKO_START_HYPRPAPER=0
+KEIKO_START_HYPRIDLE=1
+[[ ! -f "$cfg/hypr/session.env" ]] || source "$cfg/hypr/session.env"
+running() { pgrep -u "$UID" -x "$1" >/dev/null 2>&1; }
+start_once() {
+    local name=$1; shift
+    if command -v "$1" >/dev/null 2>&1 && ! running "$name"; then
+        "$@" >/dev/null 2>&1 &
+    fi
+}
+# Import Wayland environment for D-Bus-activated portals and user services.
+if command -v dbus-update-activation-environment >/dev/null; then
+    dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP HYPRLAND_INSTANCE_SIGNATURE >/dev/null 2>&1 || true
+fi
+# Do not install or enable services; start the optional polkit agent when present.
+if command -v systemctl >/dev/null &&
+   systemctl --user cat hyprpolkitagent.service >/dev/null 2>&1; then
+    systemctl --user start hyprpolkitagent.service >/dev/null 2>&1 || true
+fi
+if ! running dunst && ! running mako && ! running swaync; then
+    if command -v mako >/dev/null; then start_once mako mako
+    else start_once dunst dunst; fi
+fi
+if [[ "$KEIKO_START_WAYBAR" == 1 ]]; then
+    start_once waybar waybar -c "$cfg/waybar/config" -s "$cfg/waybar/style.css"
+fi
+if [[ "$KEIKO_START_HYPRPAPER" == 1 && -r "$cfg/hypr/hyprpaper.conf" ]]; then
+    start_once hyprpaper hyprpaper
+fi
+if [[ "$KEIKO_START_HYPRIDLE" == 1 ]] && command -v hyprlock >/dev/null; then
+    start_once hypridle hypridle
+fi
