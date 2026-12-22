@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import datetime as dt
 import fcntl
 import json
@@ -25,7 +25,7 @@ REPO = HERE.parent
 INSTALLER = REPO / "installers/keiko-endeavouros"
 SCRIPTS = REPO / "scripts/installation"
 PYTHON = REPO / "Python Essentials"
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 SCHEMA = 2
 PACKAGE = re.compile(r"[A-Za-z0-9_+@][A-Za-z0-9_+@.-]*\Z")
 DESKTOPS = ("i3", "bspwm", "hyprland", "xfce4")
@@ -192,7 +192,41 @@ class Plan:
             raise Stop("A Playwright böngésző csak a Python Essentials mellé választható.")
 
 
-def design():
+# These optional modules have separate execution steps, so they can be
+# postponed safely without changing the critical system/desktop transaction.
+OPTIONAL_MODULES = (
+    ("daily", ("applications",), "Mindennapi alkalmazások (Firefox, Chromium, LibreOffice HU, VLC stb.)", True),
+    ("phone", ("phone-packages",), "Telefonos eszközök (scrcpy, android-tools/ADB)", True),
+    ("echo", ("echo-packages", "echo"), "Echo VLC telepítése és Rofi-menüindító", True),
+    ("care", ("care-packages", "care"), "Endeavour Care függőségeinek telepítése", True),
+    ("tf", ("tf",), "Python Essentials a TF-programokhoz", True),
+    ("trim", ("trim",), "Heti fstrim.timer (csak TRIM-et támogató SSD esetén)", False),
+    ("inventory", ("inventory",), "Napi privát automatikus rendszerleltár", True),
+)
+
+
+def optional_choice(question, keys, postponed, default_now=False):
+    """Selecting later keeps the corresponding steps in the plan."""
+    decision = choose(question, [
+        ("now", "Most végrehajtjuk"),
+        ("later", "Később – a kihagyott lépések között megjegyezzük"),
+        ("no", "Nem kérem ebbe a tervbe"),
+    ], "now" if default_now else "no")
+    if decision == "later":
+        postponed.extend(keys)
+    return decision != "no"
+
+
+def aur_candidates(plan=None):
+    """Only offer known, not yet selected and not installed AUR packages."""
+    selected = set(plan.aur) if plan is not None else set()
+    return [pkg for pkg in AUR if pkg not in selected and not (
+        shutil.which("yay") if pkg == "yay" else installed(pkg))]
+
+
+def design(postponed=None):
+    if postponed is None:
+        postponed = []
     vendors, microcode = hardware()
     info("\n=== Hardver és rendszer ===")
     info(f"{platform.machine()} | kernel: {platform.release()}")
@@ -244,23 +278,25 @@ def design():
             ("nvidia-open-dkms", "nvidia-open-dkms (a megfelelő kernel header csomagokkal)")
         ], "")
     info("\n=== Alkalmazások ===")
-    daily = yes("Mindennapi alkalmazások (Firefox, Chromium, LibreOffice HU, VLC stb.)?", True)
-    phone = yes("Telefonos eszközök (scrcpy, android-tools/ADB)?", True)
-    echo = yes("Echo VLC telepítése és Rofi-menüindító?", True)
-    care = yes("Endeavour Care függőségeinek telepítése?", True)
-    tf = yes("Python Essentials a TF-programokhoz?", True)
+    choices = {}
+    for field, keys, question, default_now in OPTIONAL_MODULES[:5]:
+        choices[field] = optional_choice(question, keys, postponed, default_now)
+    daily, phone, echo, care, tf = (choices[name] for name in ("daily", "phone", "echo", "care", "tf"))
     browser = tf and yes("Playwright Chromium a TF fordulóletöltőhöz? (jelentős letöltés)", True)
     info("\n=== Opcionális AUR csomagok ===")
     info("Nem hivatalos csomagforrás. Mindegyiknél külön forráskód-ellenőrzés szükséges.")
-    aur = [pkg for pkg in AUR if not installed(pkg) and yes(f"Felajánljuk a(z) {pkg} ellenőrzött AUR telepítését?")]
+    aur = [pkg for pkg in aur_candidates()
+           if optional_choice(f"AUR: {pkg}", ("aur:" + pkg,), postponed)]
     if any(pkg != "yay" for pkg in aur) and not shutil.which("yay") and "yay" not in aur:
         info("A kiválasztott AUR alkalmazások függőségeihez yay szükséges.")
-        if yes("A yay ellenőrzött telepítését is felvegyük a tervbe?", True):
+        if optional_choice("A yay ellenőrzött telepítését is felvegyük a tervbe?",
+                           ("aur:yay",), postponed):
             aur.insert(0, "yay")
         else:
-            info("A yay nélkül az AUR alkalmazásokat csak később lehet telepíteni.")
-    trim = yes("Engedélyezzük a heti fstrim.timer egységet? (csak TRIM-et támogató SSD esetén)")
-    inventory = yes("Napi privát automatikus rendszerleltár?", True)
+            info("A yay nélkül az AUR alkalmazásokat csak külön jóváhagyott yay-telepítés után lehet telepíteni.")
+    for field, keys, question, default_now in OPTIONAL_MODULES[5:]:
+        choices[field] = optional_choice(question, keys, postponed, default_now)
+    trim, inventory = choices["trim"], choices["inventory"]
     plan = Plan(desktop, daily, audio, manager, microcode, intel, amd, nvidia, phone, echo, care, tf, browser, aur, trim, inventory)
     plan.validate()
     return plan
@@ -407,14 +443,14 @@ def prerequisites(key, plan):
     return requirements
 
 
-def show_plan(p):
+def show_plan(p, postponed=()):
     info("\n=== Telepítési terv ===")
     info("Asztali profil: " + p.desktop)
     info("Grafikus bejelentkezés: " + (p.manager or "kézi indítás / meglévő kezelő"))
     info("Lépések (a megjelenés elsőbbséget élvez):")
     for i, key in enumerate(planned_steps(p), 1):
-        info(f"  {i:2}. {label(key)}")
-    info("Hivatalos csomagok (teljes rendszerfrissítéssel, nem részleges frissítés):")
+        info(f"  {i:2}. {label(key)}" + (" [KÉSŐBBRE HALASZTVA]" if key in postponed else ""))
+    info("Hivatalos csomagok a teljes tervben (a halasztott lépéseket is beleértve):")
     info("  " + " ".join(native_packages(p)))
     if p.amd:
         info("AMD: a repó Radeon telepítője külön előnézettel.")
@@ -501,6 +537,7 @@ class Run:
         self.deferred = dict(deferred or {})
         self.failures = dict(failures or {})
         self.migrated = False
+        self.extended = False
         ordered = planned_steps(plan)
         terminal = self.completed + self.skipped + list(self.blocked) + list(self.deferred)
         if (len(terminal) != len(set(terminal)) or any(k not in ordered for k in terminal)
@@ -554,10 +591,17 @@ class Run:
             if key in self.failures:
                 status += " (utolsó hiba: " + self.failures[key] + ")"
             info(f"  {label(key)}: {status}")
+        omitted = [pkg for pkg in AUR if pkg not in self.plan.aur]
+        if omitted:
+            info("AUR-csomagok a mentett terven kívül (esetleg már telepítve): " + ", ".join(omitted))
+        omitted_modules = [label(keys[0]) for field, keys, _, _ in OPTIONAL_MODULES
+                           if not getattr(self.plan, field)]
+        if omitted_modules:
+            info("A mentett tervből kimaradt opcionális modulok: " + ", ".join(omitted_modules))
         if self.remaining():
             info("Folytatás: ./install.sh --resume")
-        if self.retryable():
-            info("Kihagyott/elhalasztott lépések újrapróbálása: ./install.sh --retry-skipped")
+        if self.retryable() or omitted or omitted_modules:
+            info("Kihagyott/elhalasztott és korábban nem választott opcionális lépések: ./install.sh --retry-skipped")
         info(f"Állapot és napló: {self.path}")
 
     def log(self, message):
@@ -1009,6 +1053,47 @@ def recent_run(root, include_finished=False):
     return None
 
 
+def offer_omitted_options(run):
+    """Extend an old/complete plan only on explicit request; do not write yet.
+
+    In 1.0.1, a 'no' in the initial wizard removed the step entirely.
+    Recover those optional choices without re-running successful tasks.
+    """
+    apps = [(field, question) for field, _, question, _ in OPTIONAL_MODULES
+            if not getattr(run.plan, field)]
+    aur = aur_candidates(run.plan)
+    if not apps and not aur:
+        return
+    info("\n=== Korábban nem választott opcionális lehetőségek ===")
+    for _, question in apps:
+        info("  " + question)
+    for pkg in aur:
+        info("  AUR: " + pkg)
+    if not yes("Szeretnél ezekből is hozzáadni a mentett tervhez?", not run.retryable()):
+        return
+    updates = {}
+    for field, question in apps:
+        if yes(f"Felvesszük a tervbe: {question}?"):
+            updates[field] = True
+            if field == "tf":
+                updates["browser"] = yes("Playwright Chromium a TF fordulóletöltőhöz?", True)
+    selected = [pkg for pkg in aur if yes(f"Felvesszük a tervbe: AUR {pkg}?")]
+    if selected:
+        updates["aur"] = list(run.plan.aur) + selected
+    if not updates:
+        return
+    previous_steps = set(planned_steps(run.plan))
+    new_plan = replace(run.plan, **updates)
+    new_plan.validate()
+    added = [key for key in planned_steps(new_plan) if key not in previous_steps]
+    run.plan = new_plan
+    # Mark new entries as postponed, so retry-only can run them and never
+    # selects successfully completed tasks from the previous plan.
+    run.skipped.extend(added)
+    run.extended = True
+    info("Hozzáadott lépések: " + ", ".join(label(key) for key in added))
+
+
 def accept_saved_run(run, commit):
     """Review version changes explicitly, retain successful work, archive old state."""
     changed = run.commit != commit
@@ -1025,17 +1110,20 @@ def accept_saved_run(run, commit):
     if run.migrated:
         info("1.0 állapot átvétele: a régi csomagtranzakciót az új szakaszokban újra ellenőrizzük.")
         info("A többi sikeres lépés és a korábbi választások megmaradnak.")
+    if run.extended:
+        info("A tervet a most kiválasztott opcionális lépésekkel bővítjük.")
     show_plan(run.plan)
     run.report()
-    if not yes("Jóváhagyod a mentett terv folytatását az aktuális forrással?", not (changed or run.migrated)):
+    if not yes("Jóváhagyod a mentett terv folytatását az aktuális forrással?", not (changed or run.migrated or run.extended)):
         return False
-    if changed or run.migrated:
+    if changed or run.migrated or run.extended:
         record = safe_path(run.path / "state.json")
         backup = run.path / ("state-before-" + uuid.uuid4().hex[:12] + ".json")
         atomic(backup, record.read_bytes())
         run.log(f"Állapot átvétele: {run.commit} → {commit}; mentés: {backup.name}")
         run.commit = commit
         run.migrated = False
+        run.extended = False
         run.save()
     return True
 
@@ -1053,7 +1141,8 @@ def main():
     info("Friss, működő Arch/EndeavourOS alaptelepítéshez; internet és sudo szükséges.")
     info("Ellenőrizd a frissítési híreket: https://archlinux.org/news/ és a szabad helyet.")
     if args.dry_run:
-        show_plan(design())
+        postponed = []
+        show_plan(design(postponed), postponed)
         info("Előnézet: nem történt telepítés, letöltés, fájlírás vagy szolgáltatásmódosítás.")
         return
     if not shutil.which("sudo"):
@@ -1077,10 +1166,12 @@ def main():
             if args.retry_skipped and old.remaining():
                 old.report()
                 raise Stop("Először fejezd be a függőben lévő lépéseket: --resume")
-            if args.retry_skipped and not old.retryable():
-                old.report()
-                info("Nincs újrapróbálható kihagyott vagy elhalasztott lépés.")
-                return
+            if args.retry_skipped:
+                offer_omitted_options(old)
+                if not old.retryable():
+                    old.report()
+                    info("Nincs újrapróbálható vagy újonnan kiválasztott lépés.")
+                    return
             if accept_saved_run(old, commit):
                 old.execute(retry_only=args.retry_skipped)
             return
@@ -1094,16 +1185,19 @@ def main():
             if decision == "exit":
                 return
             if decision in {"resume", "retry"}:
+                if decision == "retry":
+                    offer_omitted_options(old)
                 if accept_saved_run(old, commit):
                     old.execute(retry_only=decision == "retry")
                 return
-        plan = design()
-        show_plan(plan)
+        postponed = []
+        plan = design(postponed)
+        show_plan(plan, postponed)
         if not yes("Jóváhagyod a telepítési tervet és elkezdjük?"):
             info("Nem indítottunk telepítést.")
             return
         path = private_dir(root / ("run-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]))
-        run = Run(path, plan, commit)
+        run = Run(path, plan, commit, skipped=postponed)
         run.save()
         run.execute()
 

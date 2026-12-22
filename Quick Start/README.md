@@ -1,4 +1,4 @@
-# Keiko Linux Lab — Quick Start 1.0.1
+# Keiko Linux Lab — Quick Start 1.0.2
 
 A magyar nyelvű, interaktív **telepítés utáni varázsló** a Keiko Linux Lab
 gyűjteményhez. Friss Arch Linuxot vagy EndeavourOS-t készít elő egy
@@ -35,7 +35,7 @@ majd jóváhagyást kér. A csomagkezelő normál kérdéseit nem kapcsolja ki.
 | nincs | Új interaktív terv vagy az utolsó megszakított terv folytatása |
 | `--dry-run` | Írásmentes, interaktív terv. Nem telepít Pythont sem, ezért a tervhez már kell Python 3.10+ |
 | `--resume` | Az utolsó félbemaradt terv folytatása |
-| `--retry-skipped` | Kizárólag a kihagyott, blokkolt és későbbre halasztott lépések újrapróbálása a legutóbbi tervben |
+| `--retry-skipped` | Kihagyott, blokkolt vagy elhalasztott lépések újrapróbálása; opcionálisan korábban nem választott alkalmazások és AUR-csomagok hozzáadása |
 | `--new` | Új terv a korábbi állapot és naplók megtartásával |
 | `--help` | Rövid terminálos súgó |
 
@@ -150,6 +150,18 @@ A lépés hibája után választhatsz:
 - kézi javítás normál felhasználói Bash parancssorban, majd `exit`;
 - megállás és állapot mentése.
 
+A kezdeti varázslóban az opcionális alkalmazások, AUR-csomagok, TRIM és
+rendszerleltár esetén háromféle választás van:
+
+- **Most végrehajtjuk** – a lépés bekerül az aktív telepítési tervbe.
+- **Később** – a lépés bekerül a tervbe kihagyottként; a program most
+  nem hajtja végre, de megjegyzi.
+- **Nem kérem ebbe a tervbe** – a lépés nem lesz része a tervnek.
+
+Az asztali profil, grafikus belépés, hang és hardver alapbeállításait
+továbbra is az eredeti módon választod ki. A Playwright Chromium a
+Python Essentials részét képező külön választás.
+
 A kihagyás valódi kihagyás; nem kerül sikeresként a jelentésbe.
 A függő lépések automatikusan blokkolva lesznek (például dotfile
 és aktiválás, ha a vizuális csomagok nem települtek; az Echo VLC ellenőrzése,
@@ -157,9 +169,20 @@ ha a saját csomagjai hiányoznak). A független feladatok továbbhaladnak.
 A hibás lépés részben végrehajtódhatott; ez nem rendszer-visszagörgetés.
 
 A `--resume` a még függőben lévő lépéseket folytatja. A már befejezett
-tervhez a `--retry-skipped` csak a kihagyott, blokkolt vagy másik
+tervhez a `--retry-skipped` a kihagyott, blokkolt vagy másik
 munkamenetre halasztott lépéseket veszi elő, eredeti sorrendben.
+Emellett külön jóváhagyással felajánlja a tervből korábban kimaradt
+opcionális alkalmazásokat, a TRIM/rendszerleltár lépéseket és a
+még nem telepített AUR-csomagokat. A már sikeres lépések nem futnak újra.
+A kiegészített terv jóváhagyása előtt semmit nem ment; elfogadáskor
+megőrzi a korábbi állapot másolatát.
 Sikeres újrapróbáláskor ezek kikerülnek a hibás/kihagyott listából.
+
+Az 1.0.1-ben a kezdeti „nem” választások nem kerültek a mentett tervbe.
+Az 1.0.2 képes ezeket a korábban nem választott opcionális lépéseket
+a már befejezett 1.0.1-es tervhez hozzáadni. A régi állapot törlése vagy
+`--new` nem szükséges. A konkrét korábbi szándékot (későbbre halasztás
+vagy végleges elutasítás) nem lehet utólag kitalálni, ezért külön dönthetsz.
 Ha egy újrapróbálást félbeszakítasz, a megkezdett lépés ismét függőben van.
 
 ### Folytatás frissített forrásból
@@ -241,3 +264,15 @@ PyPI és AUR).
 - Hibamenü újrapróbálással, kihagyással, kézi javítással és naplóval.
 - `--retry-skipped`, állapotmigráció, jóváhagyott folytatás commitcsere után.
 - Új offline regressziós tesztek. Az éles VM-próba továbbra is szükséges.
+
+
+## 1.0.2 – változások (2026-12-22)
+
+- A kezdeti választásnál megkülönbözteti a „Most”, „Később” és „Nem kérem”
+  döntéseket az opcionális alkalmazásoknál és AUR-csomagoknál.
+- A későbbre halasztott lépések már az első mentéskor szerepelnek a
+  kihagyott listában, és megjelennek a telepítési összesítőben.
+- A `--retry-skipped` a befejezett 1.0.1-es tervből kimaradt AUR-csomagokat
+  és egyéb választható modulokat is felajánlja, a sikeres lépések ismétlése nélkül.
+- Az eredeti állapot megőrzése és külön jóváhagyás tervbővítéskor.
+- Új regressziós teszt a 15 sikeres lépésből álló virtuális gépes esethez.

@@ -4,11 +4,11 @@ set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 if [[ ${1:-} == --help || ${1:-} == -h ]]; then
     cat <<'HELP'
-Keiko Linux Lab Quick Start 1.0.1
+Keiko Linux Lab Quick Start 1.0.2
   ./install.sh             Interaktív telepítés / folytatás
   ./install.sh --dry-run   Interaktív, írásmentes terv (Python 3 szükséges)
   ./install.sh --resume    A legutóbbi félbehagyott telepítés folytatása
-  ./install.sh --retry-skipped  Kihagyott és elhalasztott lépések újrapróbálása
+  ./install.sh --retry-skipped  Kihagyott/elhalasztott és korábban nem választott opcionális lépések
   ./install.sh --new       Új terv készítése, a korábbi naplók megtartásával
 Normál felhasználóként futtasd, ne sudo-val.
 HELP

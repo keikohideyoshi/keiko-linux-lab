@@ -89,6 +89,48 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(qs.hardware(root, cpu), ({"0x1002", "0x10de"}, "amd-ucode"))
 
 
+    def test_initial_optional_choice_distinguishes_later_and_no(self):
+        postponed = []
+        with patch.object(qs, "choose", side_effect=["later", "no", "now"]):
+            self.assertTrue(qs.optional_choice("Echo VLC", ("echo-packages", "echo"), postponed))
+            self.assertFalse(qs.optional_choice("Cisco", ("aur:cisco-secure-client",), postponed))
+            self.assertTrue(qs.optional_choice("yay", ("aur:yay",), postponed))
+        self.assertEqual(postponed, ["echo-packages", "echo"])
+
+    def test_initial_wizard_retains_postponed_aur_and_app_steps(self):
+        postponed = []
+        def select(question, options, default):
+            if question.startswith("\nMelyik"):
+                return "i3"
+            if question in {"AUR: cisco-secure-client", "AUR: vmware-horizon-client"}:
+                return "later"
+            if question == "AUR: yay":
+                return "now"
+            if question.startswith("Echo VLC"):
+                return "later"
+            return "no"
+        with patch.object(qs, "hardware", return_value=(set(), "")), \
+             patch.object(qs, "installed", return_value=False), \
+             patch.object(qs.shutil, "which", return_value=None), \
+             patch.object(qs, "yes", return_value=False), \
+             patch.object(qs, "choose", side_effect=select):
+            p = qs.design(postponed)
+        self.assertEqual(p.aur, ["yay", "cisco-secure-client", "vmware-horizon-client"])
+        self.assertEqual(postponed, ["echo-packages", "echo", "aur:cisco-secure-client", "aur:vmware-horizon-client"])
+        self.assertNotIn("aur:madbfs-bin", qs.planned_steps(p))
+        with tempfile.TemporaryDirectory() as tmp:
+            run = qs.Run(Path(tmp), p, "commit", skipped=postponed)
+            run.save()
+            self.assertEqual(run.retryable(), postponed)
+            self.assertFalse(set(run.remaining()) & set(postponed))
+
+    def test_already_installed_aur_is_not_offered(self):
+        with patch.object(qs.shutil, "which", return_value="/usr/bin/yay"), \
+             patch.object(qs, "installed", side_effect=lambda pkg: pkg == "madbfs-bin"):
+            self.assertEqual(qs.aur_candidates(plan(aur=["vmware-horizon-client"])),
+                             ["cisco-secure-client"])
+
+
 class CopyTests(unittest.TestCase):
     def test_profile_allowlists_resolve(self):
         for profile in ("bspwm", "hyprland", "xfce4"):
@@ -420,9 +462,88 @@ class ResumeTests(unittest.TestCase):
             with patch.object(sys, "argv", ["quick_start.py", "--retry-skipped"]), \
                  patch.object(qs, "preflight", return_value="commit"), patch.object(qs, "state_root", return_value=root), \
                  patch.object(qs.shutil, "which", return_value="/usr/bin/sudo"), patch.object(qs, "accept_saved_run", return_value=True), \
-                 patch.object(qs.Run, "execute") as execute:
+                 patch.object(qs, "offer_omitted_options"), patch.object(qs.Run, "execute") as execute:
                 qs.main()
             execute.assert_called_once_with(retry_only=True)
+
+
+    def test_retry_skipped_recovers_original_101_completed_plan(self):
+        """Reproduce the VM screenshot: yay selected, other AUR never in plan."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = qs.private_dir(root / "run-20261222-084537-test")
+            p = plan(daily=True, phone=True, echo=True, care=True, tf=True, trim=True,
+                     inventory=False, aur=["yay"], manager="lightdm")
+            previously_done = qs.planned_steps(p)
+            self.assertEqual(len(previously_done), 15)
+            prior = qs.Run(path, p, "old", previously_done)
+            prior.save()
+            self.assertFalse(prior.retryable())
+            with patch.object(sys, "argv", ["quick_start.py", "--retry-skipped"]), \
+                 patch.object(qs, "preflight", return_value="new"), \
+                 patch.object(qs, "state_root", return_value=root), \
+                 patch.object(qs.shutil, "which", return_value="/usr/bin/fixture"), \
+                 patch.object(qs, "installed", return_value=False), \
+                 patch.object(qs, "yes", side_effect=[True, False, True, True, False, True]), \
+                 patch.object(qs, "choose", return_value="run"), \
+                 patch.object(qs.Run, "step", return_value=True) as step:
+                qs.main()
+            self.assertEqual(step.call_args_list, [call("aur:cisco-secure-client"), call("aur:vmware-horizon-client")])
+            restored = qs.recent_run(root, include_finished=True)
+            self.assertEqual(restored.plan.aur, ["yay", "cisco-secure-client", "vmware-horizon-client"])
+            self.assertFalse(restored.retryable())
+            self.assertFalse(restored.remaining())
+            self.assertEqual(restored.completed, previously_done + ["aur:cisco-secure-client", "aur:vmware-horizon-client"])
+            self.assertEqual(restored.commit, "new")
+            backup = json.loads(next(path.glob("state-before-*.json")).read_text())
+            self.assertEqual(backup["plan"]["aur"], ["yay"])
+            self.assertEqual(backup["completed"], previously_done)
+
+    def test_extension_declined_does_not_change_saved_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            p = plan(daily=True, phone=True, echo=True, care=True, tf=True, trim=True,
+                     inventory=True, aur=["yay"])
+            run = qs.Run(path, p, "same", qs.planned_steps(p))
+            run.save()
+            old_bytes = (path / "state.json").read_bytes()
+            with patch.object(qs, "aur_candidates", return_value=["cisco-secure-client"]), \
+                 patch.object(qs, "yes", side_effect=[True, True]):
+                qs.offer_omitted_options(run)
+            self.assertEqual(run.retryable(), ["aur:cisco-secure-client"])
+            with patch.object(qs, "yes", return_value=False):
+                self.assertFalse(qs.accept_saved_run(run, "same"))
+            self.assertEqual((path / "state.json").read_bytes(), old_bytes)
+            self.assertFalse(list(path.glob("state-before-*.json")))
+
+    def test_recover_omitted_echo_includes_both_package_and_app_steps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            p = plan(daily=True, phone=True, care=True, tf=True, trim=True, inventory=True, aur=["yay"])
+            run = qs.Run(path, p, "same", qs.planned_steps(p))
+            run.save()
+            with patch.object(qs, "aur_candidates", return_value=[]), \
+                 patch.object(qs, "yes", side_effect=[True, True]):
+                qs.offer_omitted_options(run)
+            self.assertEqual(run.retryable(), ["echo-packages", "echo"])
+            self.assertFalse(run.remaining())
+            with patch.object(qs, "yes", return_value=True):
+                self.assertTrue(qs.accept_saved_run(run, "same"))
+            self.assertTrue(list(path.glob("state-before-*.json")))
+            self.assertTrue(json.loads((path / "state.json").read_text())["plan"]["echo"])
+            with patch.object(qs, "choose", return_value="run"), patch.object(run, "step", return_value=True) as step:
+                run.execute(retry_only=True)
+            self.assertEqual(step.call_args_list, [call("echo-packages"), call("echo")])
+
+    def test_no_extension_when_user_declines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = qs.Run(Path(tmp), plan(), "same")
+            with patch.object(qs, "aur_candidates", return_value=["cisco-secure-client"]), \
+                 patch.object(qs, "yes", return_value=False):
+                qs.offer_omitted_options(run)
+            self.assertFalse(run.extended)
+            self.assertEqual(run.plan.aur, [])
+            self.assertEqual(run.skipped, [])
 
 
 if __name__ == "__main__":
